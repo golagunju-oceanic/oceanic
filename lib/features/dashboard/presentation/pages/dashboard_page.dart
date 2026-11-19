@@ -1,14 +1,15 @@
 import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import 'package:oceanic/features/Telemedicine/data/datasource/call_notification_service.dart';
-import 'package:oceanic/features/Telemedicine/presentation/view/doctor_selection_screen.dart';
-import 'package:oceanic/features/Telemedicine/presentation/view/sample/available_doctors_screen%20(2).dart';
+import 'package:oceanic/features/Telemedicine/presentation/provider/telemedicine_booking_provider.dart';
+import 'package:oceanic/features/Telemedicine/presentation/view/available_details_screen.dart';
+import 'package:oceanic/features/Telemedicine/presentation/widgets/consultation_alert_banner.dart';
 import 'package:oceanic/features/auth/data/models/user_models.dart';
 import 'package:oceanic/features/auth/presentations/provider/auth_provider.dart';
+import 'package:oceanic/features/doctor/presentation/screens/doctor_appointments_screen.dart';
 import 'package:oceanic/features/health_provider/presentation/views/health_provider.dart';
 import 'package:oceanic/features/medical-request/presentation/view/medical_request.dart';
 import 'package:oceanic/features/policy/presentation/view/policy_details.dart';
@@ -17,8 +18,6 @@ import 'package:oceanic/main.dart';
 import 'package:oceanic/features/authorization/presentation/view/authorization_screen.dart';
 import 'package:oceanic/presentation/features/home/view/health_record.dart';
 import 'package:oceanic/presentation/widgets/drawer.dart';
-// import 'package:firebase_messaging/firebase_messaging.dart';
-// import 'package:flutter/services.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -29,13 +28,10 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
-
   final ScrollController _scrollController = ScrollController();
-
   late final PageController _pageController;
 
   Timer? _bannerTimer;
-
   int _currentBanner = 0;
 
   final List<Map<String, String>> _banners = [
@@ -53,45 +49,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       'title': 'Your Health Matters',
       'subtitle': 'Access quality medical services wherever you are.',
       'image': 'assets/images/banner3.jpg',
-    },
-  ];
-
-  final List<Map<String, dynamic>> _menuItems = [
-    {
-      'icon': Icons.shield_outlined,
-      'title': 'Policy Details',
-      'subtitle': 'View your health benefits',
-      'route': const PolicyDetailsScreen(),
-    },
-    {
-      'icon': Icons.assignment_turned_in_outlined,
-      'title': 'Authorizations',
-      'subtitle': 'Track treatment approvals',
-      'route': const AuthorizationScreen(),
-    },
-    {
-      'icon': Icons.folder_shared_outlined,
-      'title': 'Health Records',
-      'subtitle': 'Medical history & reports',
-      'route': const HealthRecord(),
-    },
-    // {
-    //   'icon': Icons.video_camera_front_outlined,
-    //   'title': 'Telemedicine',
-    //   'subtitle': 'Consult a doctor online',
-    //   'route': const AvailableDoctorsScreen(),
-    // },
-    {
-      'icon': Icons.medication_liquid_outlined,
-      'title': 'Medication',
-      'subtitle': 'Request prescribed drugs',
-      'route': const MedicalRequest(),
-    },
-    {
-      'icon': Icons.local_hospital_outlined,
-      'title': 'Find a Provider',
-      'subtitle': 'Locate healthcare providers',
-      'route': const HealthProvider(),
     },
   ];
 
@@ -121,26 +78,40 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     _pageController = PageController(viewportFraction: 0.92);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _startBannerTimer();
-    });
+      _initTelemedicineSocket();
 
-    _initDoctorSocket();
+      final user = ref.read(authProvider).user;
+      final isDoctor = user?.role.toUpperCase() == 'DOCTOR';
+
+      // Only run enrollee-specific banner timers and appointments if NOT a doctor
+      if (!isDoctor) {
+        _startBannerTimer();
+        ref
+            .read(telemedicineBookingViewModelProvider)
+            .fetchAppointments(isDoctor: false);
+      }
+    });
   }
 
   // ============================================================
-  // DOCTOR SOCKET
+  // ROLE-BASED TELEMEDICINE SOCKET (DOCTOR & ENROLLEE)
   // ============================================================
 
-  void _initDoctorSocket() {
+  void _initTelemedicineSocket() {
     final user = ref.read(authProvider).user;
+    if (user == null) return;
 
-    if (user != null && user.role.toUpperCase() == 'DOCTOR') {
-      CallNotificationService.initDoctorSocket(
-        baseUrl: 'https://oceanic-mobile-backend-1.onrender.com',
-        doctorId: user.doctorId as int,
-        navigatorKey: navigatorKey,
-      );
-    }
+    final isDoctor = user.role.toUpperCase() == 'DOCTOR';
+    final userId = isDoctor
+        ? (user.doctorId?.toString() ?? user.id.toString())
+        : (user.memberId?.toString() ?? user.id.toString());
+
+    CallNotificationService.initSocket(
+      baseUrl: 'https://oceanic-mobile-backend-1.onrender.com',
+      userId: userId,
+      role: isDoctor ? 'doctor' : 'member',
+      navigatorKey: navigatorKey,
+    );
   }
 
   // ============================================================
@@ -190,21 +161,68 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final authState = ref.watch(authProvider);
+    final user = authState.user;
+    final isDoctor = user?.role.toUpperCase() == 'DOCTOR';
+
+    // =========================================================================
+    // ROLE GUARD: If logged in as DOCTOR, immediately render the DOCTOR PORTAL
+    // (With Bottom Navigation Bar, Schedule, Patients, Profile & Doctor Drawer)
+    // =========================================================================
+    if (isDoctor) {
+      return const DoctorAppointmentsScreen();
+    }
+
+    // =========================================================================
+    // ENROLLEE / MEMBER DASHBOARD FLOW
+    // =========================================================================
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
 
-    final authState = ref.watch(authProvider);
-    final user = authState.user;
+    final bookingVm = ref.watch(telemedicineBookingViewModelProvider);
 
-    // Rebuilt when the logged-in enrollee or their plan changes.
     final showWellness =
         user?.role.toLowerCase() == 'member' &&
         _canAccessWellness(user?.plan?.name);
 
-    // Keep the existing service list unchanged; conditionally extend it.
     final visibleMenuItems = <Map<String, dynamic>>[
-      ..._menuItems,
+      {
+        'icon': Icons.shield_outlined,
+        'title': 'Policy Details',
+        'subtitle': 'View your health benefits',
+        'route': const PolicyDetailsScreen(),
+      },
+      {
+        'icon': Icons.assignment_turned_in_outlined,
+        'title': 'Authorizations',
+        'subtitle': 'Track treatment approvals',
+        'route': const AuthorizationScreen(),
+      },
+      {
+        'icon': Icons.folder_shared_outlined,
+        'title': 'Health Records',
+        'subtitle': 'Medical history & reports',
+        'route': const HealthRecord(),
+      },
+      {
+        'icon': Icons.video_camera_front_outlined,
+        'title': 'Telemedicine',
+        'subtitle': 'Consult a doctor online',
+        'route': const AvailableDoctorsScreen(),
+      },
+      {
+        'icon': Icons.medication_liquid_outlined,
+        'title': 'Medication',
+        'subtitle': 'Request prescribed drugs',
+        'route': const MedicalRequest(),
+      },
+      {
+        'icon': Icons.local_hospital_outlined,
+        'title': 'Find a Provider',
+        'subtitle': 'Locate healthcare providers',
+        'route': const HealthProvider(),
+      },
       if (showWellness)
         {
           'icon': Icons.spa_outlined,
@@ -215,23 +233,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ];
 
     final rawName = user?.lastName ?? '';
-
     final displayName = rawName.trim().isEmpty ? 'Member' : rawName.trim();
-
     final initial = displayName.isNotEmpty ? displayName[0].toUpperCase() : 'M';
 
     return Scaffold(
       key: _scaffoldKey,
       drawer: const CustomDrawer(),
       backgroundColor: theme.scaffoldBackgroundColor,
-
       body: SafeArea(
         bottom: false,
         child: Stack(
           children: [
-            // ==================================================
-            // SUBTLE BACKGROUND DECORATIONS
-            // ==================================================
             Positioned(
               top: -90.h,
               right: -80.w,
@@ -246,7 +258,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ),
               ),
             ),
-
             Positioned(
               top: 220.h,
               left: -100.w,
@@ -261,10 +272,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ),
               ),
             ),
-
-            // ==================================================
-            // DASHBOARD CONTENT
-            // ==================================================
             CustomScrollView(
               controller: _scrollController,
               physics: const BouncingScrollPhysics(),
@@ -285,61 +292,46 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               initial: initial,
                               user: user,
                             ),
-
-                            SizedBox(height: 22.h),
-                            _buildHeroCard(scheme: scheme, isDark: isDark),
-
                             SizedBox(height: 18.h),
-                            _buildQuickAccess(scheme: scheme, isDark: isDark),
 
+                            // ==========================================
+                            // 5-MINUTE IMMINENT CONSULTATION ALERT BANNER
+                            // ==========================================
+                            if (bookingVm.appointments.isNotEmpty) ...[
+                              for (final apt in bookingVm.appointments)
+                                ConsultationAlertBanner(
+                                  appointment: apt,
+                                  isDoctor: false,
+                                ),
+                            ],
+
+                            _buildHeroCard(scheme: scheme, isDark: isDark),
+                            SizedBox(height: 18.h),
+                            _buildQuickAccess(
+                              scheme: scheme,
+                              isDark: isDark,
+                              isDoctor: false,
+                            ),
                             SizedBox(height: 30.h),
-
                             _buildSectionTitle(
                               title: 'Health Highlights',
                               subtitle: 'Updates and useful health information',
                               scheme: scheme,
                             ),
-
                             SizedBox(height: 14.h),
-
                             _buildBannerSlider(scheme: scheme, isDark: isDark),
-
                             SizedBox(height: 30.h),
-
                             _buildSectionTitle(
                               title: 'Services',
                               subtitle: 'Everything you need, in one place',
                               scheme: scheme,
                             ),
-
                             SizedBox(height: 14.h),
-
                             _buildServicesGrid(
                               scheme: scheme,
                               isDark: isDark,
                               menuItems: visibleMenuItems,
                             ),
-
-                            // ElevatedButton(
-                            //   onPressed: () async {
-                            //     final token = await FirebaseMessaging.instance
-                            //         .getToken();
-
-                            //     if (token == null) {
-                            //       debugPrint('FCM token is null');
-                            //       return;
-                            //     }
-
-                            //     await Clipboard.setData(
-                            //       ClipboardData(text: token),
-                            //     );
-
-                            //     debugPrint(
-                            //       'FCM token copied (${token.length} characters)',
-                            //     );
-                            //   },
-                            //   child: const Text('Copy FCM Token'),
-                            // ),
                           ],
                         ),
                       ),
@@ -363,9 +355,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }) {
     return Row(
       children: [
-        // ------------------------------------------------------
-        // PROFILE / DRAWER
-        // ------------------------------------------------------
         Material(
           color: Colors.transparent,
           child: InkWell(
@@ -393,8 +382,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         ],
                       ),
                     ),
-                    child: user!.profilePicture != null
-                        ? Image.asset(user.profilePicture!)
+                    child: user?.profilePicture != null
+                        ? Image.asset(user!.profilePicture!)
                         : Text(
                             initial,
                             style: TextStyle(
@@ -404,9 +393,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             ),
                           ),
                   ),
-
                   SizedBox(width: 11.w),
-
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -418,9 +405,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           color: scheme.onSurface.withValues(alpha: 0.55),
                         ),
                       ),
-
                       SizedBox(height: 2.h),
-
                       Row(
                         children: [
                           ConstrainedBox(
@@ -437,9 +422,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               ),
                             ),
                           ),
-
                           SizedBox(width: 3.w),
-
                           Icon(
                             Icons.keyboard_arrow_down_rounded,
                             size: 19.r,
@@ -454,24 +437,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
           ),
         ),
-
         const Spacer(),
-
-        // ------------------------------------------------------
-        // SEARCH
-        // ------------------------------------------------------
         _buildHeaderButton(
           icon: Icons.search_rounded,
           scheme: scheme,
           isDark: isDark,
           onTap: () {},
         ),
-
         SizedBox(width: 9.w),
-
-        // ------------------------------------------------------
-        // MENU
-        // ------------------------------------------------------
         _buildHeaderButton(
           icon: Icons.menu_rounded,
           scheme: scheme,
@@ -518,10 +491,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
-  // ============================================================
-  // HERO CARD
-  // ============================================================
-
   Widget _buildHeroCard({required ColorScheme scheme, required bool isDark}) {
     final secondGradientColor = Color.lerp(
       scheme.primary,
@@ -549,9 +518,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ),
       child: Stack(
         children: [
-          // ----------------------------------------------------
-          // DECORATION
-          // ----------------------------------------------------
           Positioned(
             top: -55.r,
             right: -40.r,
@@ -564,7 +530,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
             ),
           ),
-
           Positioned(
             right: 22.w,
             bottom: -28.h,
@@ -574,10 +539,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               color: Colors.white.withValues(alpha: 0.07),
             ),
           ),
-
-          // ----------------------------------------------------
-          // CONTENT
-          // ----------------------------------------------------
           Padding(
             padding: EdgeInsets.all(21.r),
             child: Column(
@@ -617,9 +578,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         ],
                       ),
                     ),
-
                     const Spacer(),
-
                     Container(
                       width: 39.r,
                       height: 39.r,
@@ -635,9 +594,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ),
                   ],
                 ),
-
                 SizedBox(height: 21.h),
-
                 Text(
                   'Your health,\none place.',
                   style: TextStyle(
@@ -648,9 +605,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     color: Colors.white,
                   ),
                 ),
-
                 SizedBox(height: 9.h),
-
                 ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: 255.w),
                   child: Text(
@@ -663,9 +618,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ),
                   ),
                 ),
-
                 SizedBox(height: 20.h),
-
                 SizedBox(
                   height: 43.h,
                   child: ElevatedButton(
@@ -706,13 +659,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
-  // ============================================================
-  // QUICK ACCESS
-  // ============================================================
-
   Widget _buildQuickAccess({
     required ColorScheme scheme,
     required bool isDark,
+    required bool isDoctor,
   }) {
     return Container(
       width: double.infinity,
@@ -734,19 +684,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       child: Row(
         children: [
           Expanded(
-            child:
-            _buildQuickAction(
+            child: _buildQuickAction(
               icon: Icons.video_camera_front_outlined,
               label: 'Telemedicine',
               color: scheme.primary,
               onTap: () {
-                _navigateTo(const DoctorSelectionScreen());
+                _navigateTo(const AvailableDoctorsScreen());
               },
             ),
           ),
-
           _buildVerticalDivider(scheme),
-
           Expanded(
             child: _buildQuickAction(
               icon: Icons.local_hospital_outlined,
@@ -757,9 +704,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               },
             ),
           ),
-
           _buildVerticalDivider(scheme),
-
           Expanded(
             child: _buildQuickAction(
               icon: Icons.folder_shared_outlined,
@@ -799,9 +744,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ),
                 child: Icon(icon, size: 21.r, color: color),
               ),
-
               SizedBox(height: 8.h),
-
               Text(
                 label,
                 maxLines: 1,
@@ -829,10 +772,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
-  // ============================================================
-  // SECTION TITLE
-  // ============================================================
-
   Widget _buildSectionTitle({
     required String title,
     required String subtitle,
@@ -851,9 +790,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             color: scheme.onSurface,
           ),
         ),
-
         SizedBox(height: 4.h),
-
         Text(
           subtitle,
           style: TextStyle(
@@ -866,10 +803,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ],
     );
   }
-
-  // ============================================================
-  // BANNER
-  // ============================================================
 
   Widget _buildBannerSlider({
     required ColorScheme scheme,
@@ -898,9 +831,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             },
           ),
         ),
-
         SizedBox(height: 11.h),
-
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: List.generate(_banners.length, (index) {
@@ -946,7 +877,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         fit: StackFit.expand,
         children: [
           Image.asset(banner['image']!, fit: BoxFit.cover),
-
           Container(
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -961,7 +891,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
             ),
           ),
-
           Padding(
             padding: EdgeInsets.all(17.r),
             child: Column(
@@ -980,9 +909,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     color: Colors.white,
                   ),
                 ),
-
                 SizedBox(height: 5.h),
-
                 ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: 260.w),
                   child: Text(
@@ -1004,10 +931,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ),
     );
   }
-
-  // ============================================================
-  // SERVICES GRID
-  // ============================================================
 
   Widget _buildServicesGrid({
     required ColorScheme scheme,
@@ -1042,7 +965,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     required bool isDark,
   }) {
     final color = _serviceColor(index, scheme);
-
     final destination = item['route'] as Widget;
 
     return Material(
@@ -1071,9 +993,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // ----------------------------------------------
-              // ICON ROW
-              // ----------------------------------------------
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -1090,7 +1009,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       color: color,
                     ),
                   ),
-
                   Container(
                     width: 29.r,
                     height: 29.r,
@@ -1106,12 +1024,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   ),
                 ],
               ),
-
               const Spacer(),
-
-              // ----------------------------------------------
-              // TITLE
-              // ----------------------------------------------
               Text(
                 item['title'] as String,
                 maxLines: 2,
@@ -1124,12 +1037,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   color: scheme.onSurface,
                 ),
               ),
-
               SizedBox(height: 5.h),
-
-              // ----------------------------------------------
-              // SUBTITLE
-              // ----------------------------------------------
               Text(
                 item['subtitle'] as String,
                 maxLines: 2,
@@ -1148,27 +1056,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
-  // ============================================================
-  // SERVICE COLORS
-  // ============================================================
-
   Color _serviceColor(int index, ColorScheme scheme) {
     switch (index % 6) {
       case 0:
         return scheme.primary;
-
       case 1:
         return scheme.secondary;
-
       case 2:
         return scheme.tertiary;
-
       case 3:
         return Color.lerp(scheme.primary, scheme.secondary, 0.50)!;
-
       case 4:
         return Color.lerp(scheme.secondary, scheme.tertiary, 0.35)!;
-
       case 5:
       default:
         return Color.lerp(scheme.primary, scheme.tertiary, 0.30)!;

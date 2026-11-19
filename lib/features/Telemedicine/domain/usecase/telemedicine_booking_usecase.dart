@@ -1,26 +1,25 @@
-import '../entities/telemedicine_entities.dart';
-import '../repository/telemedicine_repository.dart';
+import '../../data/models/initiate_call_request.dart';
+import '../../data/models/telemedicine_model.dart';
+import '../repository/telemedicine_booking_repository.dart';
 
-class TelemedicineUseCase {
-  final TelemedicineRepository _repository;
+class TelemedicineBookingUseCase {
+  final TelemedicineBookingRepository _repository;
 
-  TelemedicineUseCase(this._repository);
+  TelemedicineBookingUseCase(this._repository);
 
-  Future<CallSessionEntity> ring(String appointmentId) =>
-      _repository.ringDoctor(appointmentId);
+  Future<List<DoctorModel>> getDoctors() {
+    return _repository.getAvailableDoctors();
+  }
 
-  Future<CallSessionEntity> getStatus(String callId) =>
-      _repository.getCallStatus(callId);
+  Future<List<DoctorSlotModel>> getSlots(String doctorId, String date) {
+    return _repository.getDoctorSlots(doctorId, date);
+  }
 
-  Future<CallSessionEntity?> checkIncoming() =>
-      _repository.checkIncomingCall();
+  Future<AppointmentModel> book(BookAppointmentRequest request) {
+    return _repository.bookAppointment(request);
+  }
 
-  Future<CallSessionEntity> answer(String callId, {required bool accept}) =>
-      _repository.answerCall(callId, accept: accept);
-
-  Future<AgoraConnectionCredentials> join(String callId) =>
-      _repository.joinCallSession(callId);
-
-  Future<void> end(String callId) =>
-      _repository.endCallSession(callId);
+  Future<List<AppointmentModel>> getAppointments({required bool isDoctor}) {
+    return _repository.getAppointments(isDoctor: isDoctor);
+  }
 }

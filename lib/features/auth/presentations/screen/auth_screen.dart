@@ -5,8 +5,7 @@ import 'package:oceanic/core/utils/utils.dart';
 import 'package:oceanic/features/auth/data/models/login_request.dart';
 import 'package:oceanic/features/auth/presentations/provider/auth_provider.dart';
 import 'package:oceanic/features/auth/presentations/screen/forgot_password.dart';
-import 'package:oceanic/features/doctor/presentation/screens/doctor_dashboard_screen.dart';
-import 'package:oceanic/features/doctor/presentation/screens/doctor_shell_screen.dart';
+import 'package:oceanic/features/doctor/presentation/screens/doctor_appointments_screen.dart';
 import 'package:oceanic/presentation/widgets/background_image.dart';
 import 'package:oceanic/presentation/widgets/bottom_nav_bar.dart';
 
@@ -64,7 +63,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
         builder: (_) =>
-            isDoctor ? DoctorShellScreen() : const CustomBottomNavBar(),
+            isDoctor ? DoctorAppointmentsScreen() : const CustomBottomNavBar(),
       ),
     );
   }

@@ -1,10 +1,13 @@
-import 'package:oceanic/features/Telemedicine/domain/entities/telemedicine_entities.dart';
+import '../../data/models/agora_token_response.dart';
+import '../../data/models/prescription_model.dart';
 
 abstract class TelemedicineRepository {
-  Future<CallSessionEntity> ringDoctor(String appointmentId);
-  Future<CallSessionEntity> getCallStatus(String callId);
-  Future<CallSessionEntity?> checkIncomingCall();
-  Future<CallSessionEntity> answerCall(String callId, {required bool accept});
-  Future<AgoraConnectionCredentials> joinCallSession(String callId);
-  Future<void> endCallSession(String callId);
+  Future<AgoraTokenResponse> getAgoraToken(String appointmentId);
+  Future<PrescriptionModel> savePrescription({
+    required String appointmentId,
+    required String diagnosis,
+    String? clinicalNotes,
+    required List<PrescriptionItemModel> items,
+  });
+  Future<PrescriptionModel> getPrescription(String appointmentId);
 }

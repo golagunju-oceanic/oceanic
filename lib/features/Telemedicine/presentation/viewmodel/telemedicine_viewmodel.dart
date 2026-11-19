@@ -1,114 +1,139 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
-import 'package:oceanic/features/Telemedicine/domain/usecase/telemedicine_booking_usecase.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:oceanic/features/Telemedicine/data/datasource/call_notification_service.dart';
+import 'package:oceanic/features/Telemedicine/data/models/agora_token_response.dart';
+import 'package:oceanic/features/Telemedicine/data/models/chat_message_model.dart';
+import 'package:oceanic/features/Telemedicine/data/models/prescription_model.dart';
+import 'package:oceanic/features/Telemedicine/domain/usecase/telemidicine_usecase.dart';
 
-import '../state/telemedicine_state.dart';
+enum ConsultationStatus { idle, ringing, connecting, connected, ended, error }
 
 class TelemedicineViewModel extends ChangeNotifier {
   final TelemedicineUseCase _useCase;
 
   TelemedicineViewModel(this._useCase);
 
-  TelemedicineState _state = TelemedicineState();
-  TelemedicineState get state => _state;
-
   RtcEngine? _engine;
   RtcEngine? get engine => _engine;
 
-  Timer? _pollingTimer;
+  ConsultationStatus _status = ConsultationStatus.idle;
+  ConsultationStatus get status => _status;
 
-  /// Patient starts ringing the doctor for a booked appointment
-  Future<void> initiatePatientCall({
-    required String appointmentId,
-    required bool isVideo,
-  }) async {
-    _updateState(
-      _state.copyWith(
-        status: TelemedicineCallStatus.ringing,
-        statusMessage: 'Ringing doctor...',
-      ),
-    );
+  String _statusMessage = '';
+  String get statusMessage => _statusMessage;
 
-    try {
-      final session = await _useCase.ring(appointmentId);
-      _updateState(_state.copyWith(callId: session.callId));
+  String? _errorMessage;
+  String? get errorMessage => _errorMessage;
 
-      if (session.status == 'ACCEPTED') {
-        await _connectAgora(session.callId, isVideo);
-      } else {
-        _pollCallAcceptance(session.callId, isVideo);
-      }
-    } catch (e) {
-      _setError(e.toString());
-    }
-  }
+  int? _remoteUid;
+  int? get remoteUid => _remoteUid;
 
-  /// Doctor answers or direct join when accepted
-  Future<void> answerAndJoin({
-    required String callId,
-    required bool isVideo,
-    bool isDoctor = false,
-  }) async {
-    _updateState(
-      _state.copyWith(
-        callId: callId,
-        status: TelemedicineCallStatus.connecting,
-        statusMessage: 'Connecting...',
-      ),
-    );
+  bool _isMuted = false;
+  bool get isMuted => _isMuted;
 
-    try {
-      if (isDoctor) {
-        await _useCase.answer(callId, accept: true);
-      }
-      await _connectAgora(callId, isVideo);
-    } catch (e) {
-      _setError(e.toString());
-    }
-  }
+  bool _isVideoDisabled = false;
+  bool get isVideoDisabled => _isVideoDisabled;
 
-  void _pollCallAcceptance(String callId, bool isVideo) {
-    int attempts = 0;
-    _pollingTimer = Timer.periodic(const Duration(seconds: 2), (timer) async {
-      attempts++;
-      if (attempts > 22) {
-        // 45 seconds timeout
-        timer.cancel();
-        _setError('No answer from doctor. Please try again.');
-        return;
-      }
+  bool _isJoined = false;
+  bool get isJoined => _isJoined;
 
-      try {
-        final current = await _useCase.getStatus(callId);
-        if (current.status == 'ACCEPTED') {
-          timer.cancel();
-          await _connectAgora(callId, isVideo);
-        } else if (current.status == 'DECLINED' || current.status == 'MISSED') {
-          timer.cancel();
-          _setError('Doctor is currently unavailable.');
+  String? _currentAppointmentId;
+  String? get currentAppointmentId => _currentAppointmentId;
+
+  String? _currentChannel;
+  String? get currentChannel => _currentChannel;
+
+  final List<ChatMessageModel> _chatMessages = [];
+  List<ChatMessageModel> get chatMessages => List.unmodifiable(_chatMessages);
+
+  StreamSubscription? _callStatusSub;
+  StreamSubscription? _chatMessageSub;
+  StreamSubscription? _chatHistorySub;
+  StreamSubscription? _callEndedSub;
+
+  void initSocketListeners() {
+    _callStatusSub?.cancel();
+    _callStatusSub = CallNotificationService.onCallStatusChanged.listen((
+      event,
+    ) {
+      final callStatus = event['status']?.toString();
+      if (callStatus == 'ACCEPTED') {
+        if (_currentAppointmentId != null && !_isJoined) {
+          joinAgoraConsultation(_currentAppointmentId!);
         }
-      } catch (e) {
-        timer.cancel();
-        _setError('Connection lost while ringing.');
+      } else if (callStatus == 'DECLINED' || callStatus == 'MISSED') {
+        _setError('Call was declined or missed.');
       }
+    });
+
+    _chatMessageSub?.cancel();
+    _chatMessageSub = CallNotificationService.onNewChatMessage.listen((data) {
+      _chatMessages.add(ChatMessageModel.fromJson(data));
+      notifyListeners();
+    });
+
+    _chatHistorySub?.cancel();
+    _chatHistorySub = CallNotificationService.onChatHistory.listen((history) {
+      _chatMessages.clear();
+      for (var item in history) {
+        _chatMessages.add(ChatMessageModel.fromJson(item));
+      }
+      notifyListeners();
+    });
+
+    _callEndedSub?.cancel();
+    _callEndedSub = CallNotificationService.onCallEnded.listen((_) {
+      endConsultation(remoteInitiated: true);
     });
   }
 
-  Future<void> _connectAgora(String callId, bool isVideo) async {
-    _updateState(
-      _state.copyWith(
-        status: TelemedicineCallStatus.connecting,
-        statusMessage: 'Entering room...',
-      ),
-    );
+  void startCallRing(String appointmentId) {
+    _currentAppointmentId = appointmentId;
+    _chatMessages.clear();
+    _setStatus(ConsultationStatus.ringing, 'Ringing...');
+    initSocketListeners();
+    CallNotificationService.ringOtherParty(appointmentId);
+    joinAgoraConsultation(appointmentId);
+  }
 
-    // Request permissions
-    await [Permission.microphone, if (isVideo) Permission.camera].request();
+  void answerIncomingCall(String callId, String appointmentId) {
+    _currentAppointmentId = appointmentId;
+    _chatMessages.clear();
+    initSocketListeners();
+    CallNotificationService.respondToCall(callId: callId, accept: true);
+    joinAgoraConsultation(appointmentId);
+  }
+
+  Future<void> joinAgoraConsultation(String appointmentId) async {
+    if (_isJoined &&
+        _currentAppointmentId == appointmentId &&
+        _engine != null) {
+      debugPrint(
+        "ℹ️ [TelemedicineViewModel] Already in channel, skipping duplicate join",
+      );
+      return;
+    }
+
+    _currentAppointmentId = appointmentId;
+    _setStatus(ConsultationStatus.connecting, 'Connecting to consultation...');
+    CallNotificationService.joinConsultationRoom(appointmentId);
 
     try {
-      final creds = await _useCase.join(callId);
+      final AgoraTokenResponse creds = await _useCase.getAgoraToken(
+        appointmentId,
+      );
+
+      // ✅ FIX: Save the exact channel name so the VideoViewController can bind to it
+      _currentChannel = creds.channel;
+      debugPrint(
+        "📡 [TelemedicineViewModel] Channel: $_currentChannel | UID: ${creds.uid}",
+      );
+
+      final isVideo = creds.callType == 'VIDEO';
+
+      await [Permission.microphone, if (isVideo) Permission.camera].request();
 
       _engine = createAgoraRtcEngine();
       await _engine!.initialize(
@@ -118,16 +143,15 @@ class TelemedicineViewModel extends ChangeNotifier {
         ),
       );
 
-      _registerAgoraEvents();
+      _setupAgoraEventHandlers();
 
-      if (creds.isVideo) {
+      if (isVideo) {
         await _engine!.enableVideo();
         await _engine!.startPreview();
       } else {
         await _engine!.enableAudio();
       }
 
-      // CRITICAL: Must use creds.uid (1001 for doctor, 2001 for patient)
       await _engine!.joinChannel(
         token: creds.token,
         channelId: creds.channel,
@@ -135,36 +159,44 @@ class TelemedicineViewModel extends ChangeNotifier {
         options: ChannelMediaOptions(
           clientRoleType: ClientRoleType.clientRoleBroadcaster,
           channelProfile: ChannelProfileType.channelProfileCommunication,
-          publishCameraTrack: creds.isVideo,
+          publishCameraTrack: isVideo,
           publishMicrophoneTrack: true,
           autoSubscribeAudio: true,
-          autoSubscribeVideo: creds.isVideo,
+          autoSubscribeVideo: isVideo,
         ),
       );
     } catch (e) {
-      _setError('Failed to connect Agora: $e');
+      _setError('Failed to enter consultation: $e');
     }
   }
 
-  void _registerAgoraEvents() {
+  void _setupAgoraEventHandlers() {
     _engine?.registerEventHandler(
       RtcEngineEventHandler(
         onJoinChannelSuccess: (RtcConnection connection, int elapsed) {
-          _updateState(
-            _state.copyWith(
-              status: TelemedicineCallStatus.connected,
-              isJoined: true,
-              statusMessage: 'Connected. Waiting for other party...',
-            ),
+          _isJoined = true;
+          if (connection.channelId != null &&
+              connection.channelId!.isNotEmpty) {
+            _currentChannel = connection.channelId;
+          }
+          _setStatus(
+            ConsultationStatus.connected,
+            _remoteUid != null
+                ? 'In consultation'
+                : 'Waiting for other party...',
           );
         },
         onUserJoined: (RtcConnection connection, int remoteUid, int elapsed) {
-          _updateState(
-            _state.copyWith(
-              remoteUid: remoteUid,
-              statusMessage: 'In consultation',
-            ),
+          debugPrint(
+            "🎉 [Agora] Remote user joined: $remoteUid in channel: ${connection.channelId}",
           );
+          _remoteUid = remoteUid;
+          if (connection.channelId != null &&
+              connection.channelId!.isNotEmpty) {
+            _currentChannel = connection.channelId;
+          }
+          _statusMessage = 'In consultation';
+          notifyListeners();
         },
         onUserOffline:
             (
@@ -172,12 +204,10 @@ class TelemedicineViewModel extends ChangeNotifier {
               int remoteUid,
               UserOfflineReasonType reason,
             ) {
-              _updateState(
-                _state.copyWith(
-                  remoteUid: null,
-                  statusMessage: 'The other party disconnected',
-                ),
-              );
+              debugPrint("👋 [Agora] Remote user disconnected: $remoteUid");
+              _remoteUid = null;
+              _statusMessage = 'The other party disconnected';
+              notifyListeners();
             },
         onError: (ErrorCodeType err, String msg) {
           debugPrint('Agora Error: $err - $msg');
@@ -190,32 +220,55 @@ class TelemedicineViewModel extends ChangeNotifier {
     );
   }
 
+  void switchCamera() {
+    _engine?.switchCamera();
+  }
+
+  void sendLiveChatMessage(String text) {
+    if (text.trim().isEmpty || _currentAppointmentId == null) return;
+    CallNotificationService.sendChatMessage(
+      appointmentId: _currentAppointmentId!,
+      content: text.trim(),
+    );
+  }
+
   void toggleMute() {
-    final newMute = !_state.isMuted;
-    _engine?.muteLocalAudioStream(newMute);
-    _updateState(_state.copyWith(isMuted: newMute));
+    _isMuted = !_isMuted;
+    _engine?.muteLocalAudioStream(_isMuted);
+    notifyListeners();
   }
 
   void toggleVideo() {
-    final newVideoDisabled = !_state.isVideoDisabled;
-    _engine?.muteLocalVideoStream(newVideoDisabled);
-    _updateState(_state.copyWith(isVideoDisabled: newVideoDisabled));
+    _isVideoDisabled = !_isVideoDisabled;
+    _engine?.muteLocalVideoStream(_isVideoDisabled);
+    notifyListeners();
   }
 
-  Future<void> endCall() async {
-    _pollingTimer?.cancel();
-    if (_state.callId != null) {
-      try {
-        await _useCase.end(_state.callId!);
-      } catch (_) {}
+  Future<void> submitPrescription({
+    required String diagnosis,
+    String? clinicalNotes,
+    required List<PrescriptionItemModel> items,
+  }) async {
+    if (_currentAppointmentId == null) return;
+    try {
+      await _useCase.submitPrescription(
+        appointmentId: _currentAppointmentId!,
+        diagnosis: diagnosis,
+        clinicalNotes: clinicalNotes,
+        items: items,
+      );
+      await endConsultation();
+    } catch (e) {
+      _setError('Failed to save prescription: $e');
+    }
+  }
+
+  Future<void> endConsultation({bool remoteInitiated = false}) async {
+    if (!remoteInitiated && _currentAppointmentId != null) {
+      CallNotificationService.endCall(_currentAppointmentId!);
     }
     await _disposeAgora();
-    _updateState(
-      _state.copyWith(
-        status: TelemedicineCallStatus.callEnded,
-        statusMessage: 'Call ended',
-      ),
-    );
+    _setStatus(ConsultationStatus.ended, 'Call ended');
   }
 
   Future<void> _disposeAgora() async {
@@ -224,26 +277,31 @@ class TelemedicineViewModel extends ChangeNotifier {
       await _engine?.release();
     } catch (_) {}
     _engine = null;
+    _isJoined = false;
+    _remoteUid = null;
+    _currentChannel = null;
   }
 
-  void _updateState(TelemedicineState newState) {
-    _state = newState;
+  void _setStatus(ConsultationStatus s, String msg) {
+    _status = s;
+    _statusMessage = msg;
+    _errorMessage = null;
     notifyListeners();
   }
 
   void _setError(String msg) {
-    _updateState(
-      _state.copyWith(
-        status: TelemedicineCallStatus.error,
-        errorMessage: msg,
-        statusMessage: msg,
-      ),
-    );
+    _status = ConsultationStatus.error;
+    _errorMessage = msg;
+    _statusMessage = msg;
+    notifyListeners();
   }
 
   @override
   void dispose() {
-    _pollingTimer?.cancel();
+    _callStatusSub?.cancel();
+    _chatMessageSub?.cancel();
+    _chatHistorySub?.cancel();
+    _callEndedSub?.cancel();
     _disposeAgora();
     super.dispose();
   }

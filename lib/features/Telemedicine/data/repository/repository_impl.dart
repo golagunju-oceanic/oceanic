@@ -1,75 +1,58 @@
-import '../../domain/entities/telemedicine_entities.dart';
-import '../../domain/repository/telemedicine_repository.dart';
-import '../datasource/telemedicine_remote_data_source.dart';
+// import 'package:oceanic/features/Telemedicine/data/models/agora_token_response.dart';
 
-class TelemedicineRepositoryImpl implements TelemedicineRepository {
-  final TelemedicineRemoteDataSource _remoteDataSource;
+// import '../../domain/repository/telemedicine_repository.dart';
+// import '../datasource/telemedicine_remote_data_source.dart';
+// import '../models/appointment_model.dart';
 
-  TelemedicineRepositoryImpl(this._remoteDataSource);
+// class TelemedicineRepositoryImpl implements TelemedicineRepository {
+//   final TelemedicineRemoteDataSource _remoteDataSource;
 
-  @override
-  Future<CallSessionEntity> ringDoctor(String appointmentId) async {
-    final model = await _remoteDataSource.ringDoctor(appointmentId);
-    return CallSessionEntity(
-      callId: model.id,
-      appointmentId: model.appointmentId,
-      status: model.status,
-      callType: model.type ?? 'VIDEO',
-    );
-  }
+//   TelemedicineRepositoryImpl(this._remoteDataSource);
 
-  @override
-  Future<CallSessionEntity> getCallStatus(String callId) async {
-    final model = await _remoteDataSource.getCallStatus(callId);
-    return CallSessionEntity(
-      callId: model.id,
-      appointmentId: model.appointmentId,
-      status: model.status,
-      callType: model.type ?? 'VIDEO',
-    );
-  }
+//   @override
+//   Future<List<Map<String, dynamic>>> getDoctors() =>
+//       _remoteDataSource.getAvailableDoctors();
 
-  @override
-  Future<CallSessionEntity?> checkIncomingCall() async {
-    final model = await _remoteDataSource.getIncomingDoctorCall();
-    if (model == null) return null;
-    return CallSessionEntity(
-      callId: model.id,
-      appointmentId: model.appointmentId,
-      status: model.status,
-      callType: model.type ?? 'VIDEO',
-    );
-  }
+//   @override
+//   Future<List<Map<String, dynamic>>> getDoctorSlots(String doctorId, String date) =>
+//       _remoteDataSource.getDoctorSlots(doctorId, date);
 
-  @override
-  Future<CallSessionEntity> answerCall(
-    String callId, {
-    required bool accept,
-  }) async {
-    final model = accept
-        ? await _remoteDataSource.acceptCall(callId)
-        : await _remoteDataSource.declineCall(callId);
-    return CallSessionEntity(
-      callId: model.id,
-      appointmentId: model.appointmentId,
-      status: model.status,
-      callType: model.type ?? 'VIDEO',
-    );
-  }
+//   @override
+//   Future<AppointmentModel> bookAppointment({
+//     required String doctorId,
+//     required String startAt,
+//     required String type,
+//     String? reason,
+//   }) =>
+//       _remoteDataSource.bookAppointment(
+//         doctorId: doctorId,
+//         startAt: startAt,
+//         type: type,
+//         reason: reason,
+//       );
 
-  @override
-  Future<AgoraConnectionCredentials> joinCallSession(String callId) async {
-    final tokenData = await _remoteDataSource.joinCall(callId);
-    return AgoraConnectionCredentials(
-      appId: tokenData.appId,
-      token: tokenData.token,
-      channel: tokenData.channel,
-      uid: tokenData.uid,
-      isVideo: tokenData.appointmentType.toUpperCase() == 'VIDEO',
-    );
-  }
+//   @override
+//   Future<List<AppointmentModel>> getAppointments({required bool isDoctor}) {
+//     return isDoctor
+//         ? _remoteDataSource.getDoctorAppointments()
+//         : _remoteDataSource.getMyAppointments();
+//   }
 
-  @override
-  Future<void> endCallSession(String callId) =>
-      _remoteDataSource.endCall(callId);
-}
+//   @override
+//   Future<AgoraTokenModel> getAgoraToken(String appointmentId) =>
+//       _remoteDataSource.getAgoraToken(appointmentId);
+
+//   @override
+//   Future<void> submitPrescription({
+//     required String appointmentId,
+//     required String diagnosis,
+//     String? clinicalNotes,
+//     required List<Map<String, dynamic>> prescriptions,
+//   }) =>
+//       _remoteDataSource.savePrescription(
+//         appointmentId: appointmentId,
+//         diagnosis: diagnosis,
+//         clinicalNotes: clinicalNotes,
+//         prescriptions: prescriptions,
+//       );
+// }
