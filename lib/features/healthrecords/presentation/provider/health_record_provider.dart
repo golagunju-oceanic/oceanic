@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:oceanic/core/provider/core_provider.dart';
+import 'package:oceanic/features/healthrecords/data/datasource/health_record_local_data_source.dart';
 import 'package:oceanic/features/healthrecords/data/datasource/health_record_remote_data_source.dart';
 import 'package:oceanic/features/healthrecords/data/models/health_record_model.dart';
 import 'package:oceanic/features/healthrecords/data/repository/health_record/data/repository/health_record_repository_impl.dart';
@@ -10,28 +11,54 @@ import 'package:oceanic/features/healthrecords/domain/usecase/get_health_records
 final healthRecordRemoteDatasourceProvider =
     Provider<HealthRecordRemoteDatasource>((ref) {
       final apiClient = ref.read(apiClientProvider);
-
       return HealthRecordRemoteDatasource(apiClient);
     });
 
-final healthRecordRepositoryProvider = Provider<HealthRecordRepository>((ref) {
-  final remoteDatasource = ref.read(healthRecordRemoteDatasourceProvider);
+final healthRecordLocalDatasourceProvider =
+    Provider<HealthRecordLocalDatasource>((ref) {
+      return HealthRecordLocalDatasource(ref.read(hiveCacheServiceProvider));
+    });
 
-  return HealthRecordRepositoryImpl(remoteDatasource);
+final healthRecordRepositoryProvider = Provider<HealthRecordRepository>((ref) {
+  return HealthRecordRepositoryImpl(
+    ref.read(healthRecordRemoteDatasourceProvider),
+    ref.read(healthRecordLocalDatasourceProvider),
+  );
 });
 
 final getHealthRecordsUseCaseProvider = Provider<GetHealthRecordsUseCase>((
   ref,
 ) {
-  final repository = ref.read(healthRecordRepositoryProvider);
-
-  return GetHealthRecordsUseCase(repository);
+  return GetHealthRecordsUseCase(ref.read(healthRecordRepositoryProvider));
 });
 
-final healthRecordsProvider = FutureProvider<List<HealthRecordModel>>((
-  ref,
-) async {
-  final useCase = ref.read(getHealthRecordsUseCaseProvider);
+class HealthRecordsNotifier extends AsyncNotifier<List<HealthRecordModel>> {
+  @override
+  Future<List<HealthRecordModel>> build() {
+    return ref.read(getHealthRecordsUseCaseProvider)(forceRefresh: false);
+  }
 
-  return useCase();
-});
+  Future<bool> refresh() async {
+    final hasExistingData = state.hasValue;
+    if (!hasExistingData) {
+      state = const AsyncLoading();
+    }
+
+    final result = await AsyncValue.guard(
+      () => ref.read(getHealthRecordsUseCaseProvider)(forceRefresh: true),
+    );
+
+    // Keep cached health records visible if pull-to-refresh fails offline
+    if (result.hasError && hasExistingData) {
+      return false;
+    }
+
+    state = result;
+    return !result.hasError;
+  }
+}
+
+final healthRecordsProvider =
+    AsyncNotifierProvider<HealthRecordsNotifier, List<HealthRecordModel>>(
+      HealthRecordsNotifier.new,
+    );

@@ -96,8 +96,9 @@ class _PolicyDetailsScreenState extends ConsumerState<PolicyDetailsScreen> {
                         ),
                         SizedBox(height: 18.h),
                         FilledButton.icon(
-                          onPressed: () =>
-                              ref.read(policyProvider.notifier).loadPolicy(),
+                          onPressed: () => ref
+                              .read(policyProvider.notifier)
+                              .loadPolicy(forceRefresh: true),
                           icon: const Icon(Icons.refresh_rounded),
                           label: const Text('Try again'),
                         ),
@@ -166,119 +167,124 @@ class _PolicyDetailsScreenState extends ConsumerState<PolicyDetailsScreen> {
                   child: RefreshIndicator(
                     onRefresh: () =>
                         ref.read(policyProvider.notifier).loadPolicy(),
-                    child: SingleChildScrollView(
-                      physics: const AlwaysScrollableScrollPhysics(
-                        parent: BouncingScrollPhysics(),
-                      ),
-                      padding: EdgeInsets.fromLTRB(20.w, 8.h, 20.w, 100.h),
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 560),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              // =================================
-                              // MEMBER CARD (from overview.memberCard)
-                              // =================================
-                              if (card != null) ...[
-                                _buildMemberCard(
-                                  card: card,
-                                  scheme: scheme,
-                                  isDark: isDark,
-                                ),
-                                SizedBox(height: 28.h),
-                              ],
+                    child: RefreshIndicator(
+                      onRefresh: () => ref
+                          .read(policyProvider.notifier)
+                          .loadPolicy(forceRefresh: true),
+                      child: SingleChildScrollView(
+                        physics: const AlwaysScrollableScrollPhysics(
+                          parent: BouncingScrollPhysics(),
+                        ),
+                        padding: EdgeInsets.fromLTRB(20.w, 8.h, 20.w, 100.h),
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 560),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                // =================================
+                                // MEMBER CARD (from overview.memberCard)
+                                // =================================
+                                if (card != null) ...[
+                                  _buildMemberCard(
+                                    card: card,
+                                    scheme: scheme,
+                                    isDark: isDark,
+                                  ),
+                                  SizedBox(height: 28.h),
+                                ],
 
-                              // =================================
-                              // ASSIGNED HEALTH PLAN
-                              // =================================
-                              if (overview?.plan != null) ...[
+                                // =================================
+                                // ASSIGNED HEALTH PLAN
+                                // =================================
+                                if (overview?.plan != null) ...[
+                                  _buildSectionHeader(
+                                    title: 'Your health plan',
+                                    subtitle:
+                                        'The plan assigned to your membership',
+                                    scheme: scheme,
+                                  ),
+                                  SizedBox(height: 14.h),
+                                  _buildPlanSummary(
+                                    overview: overview!,
+                                    scheme: scheme,
+                                    isDark: isDark,
+                                  ),
+                                  SizedBox(height: 30.h),
+                                ],
+
+                                // =================================
+                                // POLICY INFORMATION
+                                // =================================
+                                if (overview != null) ...[
+                                  _buildSectionHeader(
+                                    title: 'Policy information',
+                                    subtitle:
+                                        'Your membership and policy record details',
+                                    scheme: scheme,
+                                  ),
+                                  SizedBox(height: 14.h),
+                                  _buildPolicyInformation(
+                                    overview: overview,
+                                    scheme: scheme,
+                                    isDark: isDark,
+                                  ),
+                                  SizedBox(height: 30.h),
+                                ],
+
+                                // =================================
+                                // BENEFITS
+                                // =================================
                                 _buildSectionHeader(
-                                  title: 'Your health plan',
+                                  title: 'Healthcare benefits',
                                   subtitle:
-                                      'The plan assigned to your membership',
+                                      'Configured services, coverage and benefit limits',
                                   scheme: scheme,
                                 ),
                                 SizedBox(height: 14.h),
-                                _buildPlanSummary(
-                                  overview: overview!,
+                                _buildBenefitsSection(
+                                  benefits: benefits,
                                   scheme: scheme,
                                   isDark: isDark,
                                 ),
                                 SizedBox(height: 30.h),
-                              ],
 
-                              // =================================
-                              // POLICY INFORMATION
-                              // =================================
-                              if (overview != null) ...[
+                                // =================================
+                                // UTILIZATION (counts, not balances)
+                                // =================================
+                                if (utilization != null) ...[
+                                  _buildSectionHeader(
+                                    title: 'Your activity',
+                                    subtitle:
+                                        'Total recorded claims and authorizations',
+                                    scheme: scheme,
+                                  ),
+                                  SizedBox(height: 14.h),
+                                  _buildUtilizationCards(
+                                    utilization: utilization,
+                                    scheme: scheme,
+                                    isDark: isDark,
+                                  ),
+                                  SizedBox(height: 30.h),
+                                ],
+
+                                // =================================
+                                // BENEFICIARIES
+                                // =================================
                                 _buildSectionHeader(
-                                  title: 'Policy information',
+                                  title: 'Beneficiaries',
                                   subtitle:
-                                      'Your membership and policy record details',
+                                      '${dependants.length} ${dependants.length == 1 ? 'person' : 'people'} linked to your plan',
                                   scheme: scheme,
                                 ),
                                 SizedBox(height: 14.h),
-                                _buildPolicyInformation(
-                                  overview: overview,
+                                _buildBeneficiariesCard(
+                                  dependants: dependants,
                                   scheme: scheme,
                                   isDark: isDark,
                                 ),
-                                SizedBox(height: 30.h),
                               ],
-
-                              // =================================
-                              // BENEFITS
-                              // =================================
-                              _buildSectionHeader(
-                                title: 'Healthcare benefits',
-                                subtitle:
-                                    'Configured services, coverage and benefit limits',
-                                scheme: scheme,
-                              ),
-                              SizedBox(height: 14.h),
-                              _buildBenefitsSection(
-                                benefits: benefits,
-                                scheme: scheme,
-                                isDark: isDark,
-                              ),
-                              SizedBox(height: 30.h),
-
-                              // =================================
-                              // UTILIZATION (counts, not balances)
-                              // =================================
-                              if (utilization != null) ...[
-                                _buildSectionHeader(
-                                  title: 'Your activity',
-                                  subtitle:
-                                      'Total recorded claims and authorizations',
-                                  scheme: scheme,
-                                ),
-                                SizedBox(height: 14.h),
-                                _buildUtilizationCards(
-                                  utilization: utilization,
-                                  scheme: scheme,
-                                  isDark: isDark,
-                                ),
-                                SizedBox(height: 30.h),
-                              ],
-
-                              // =================================
-                              // BENEFICIARIES
-                              // =================================
-                              _buildSectionHeader(
-                                title: 'Beneficiaries',
-                                subtitle:
-                                    '${dependants.length} ${dependants.length == 1 ? 'person' : 'people'} linked to your plan',
-                                scheme: scheme,
-                              ),
-                              SizedBox(height: 14.h),
-                              _buildBeneficiariesCard(
-                                dependants: dependants,
-                                scheme: scheme,
-                                isDark: isDark,
-                              ),
-                            ],
+                            ),
                           ),
                         ),
                       ),

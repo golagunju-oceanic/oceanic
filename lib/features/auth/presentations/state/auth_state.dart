@@ -1,56 +1,57 @@
-import 'package:oceanic/features/auth/data/models/user_models.dart';
+import '../../data/models/user_models.dart';
 
 class AuthState {
   final bool isLoading;
+  final bool isAuthenticated;
   final UserModel? user;
   final String? token;
   final String? error;
-
-  final bool isLoginView;
-
   final bool obscureLoginPassword;
-  final bool obscureSignUpPassword;
-  final bool obscureConfirmPassword;
+  final String verificationMethod; // 'email' | 'sms'
+  final String? maskedEmail;
+  final String? resetToken;
+  final String? maskedPhone;
 
   const AuthState({
     this.isLoading = false,
+    this.isAuthenticated = false,
     this.user,
     this.token,
     this.error,
-    this.isLoginView = true,
     this.obscureLoginPassword = true,
-    this.obscureSignUpPassword = true,
-    this.obscureConfirmPassword = true,
+    this.verificationMethod = 'email',
+    this.maskedEmail,
+    this.resetToken,
+    this.maskedPhone,
   });
-
-  bool get isAuthenticated =>
-      token != null && user != null;
 
   AuthState copyWith({
     bool? isLoading,
+    bool? isAuthenticated,
     UserModel? user,
     String? token,
     String? error,
-    bool? isLoginView,
     bool? obscureLoginPassword,
-    bool? obscureSignUpPassword,
-    bool? obscureConfirmPassword,
+    String? verificationMethod,
+    String? maskedEmail,
+    String? resetToken,
+    String? maskedPhone,
+    bool clearOtpData = false,
   }) {
     return AuthState(
       isLoading: isLoading ?? this.isLoading,
+      isAuthenticated: isAuthenticated ?? this.isAuthenticated,
       user: user ?? this.user,
       token: token ?? this.token,
       error: error,
-      isLoginView: isLoginView ?? this.isLoginView,
-      obscureLoginPassword:
-          obscureLoginPassword ??
-          this.obscureLoginPassword,
-      obscureSignUpPassword:
-          obscureSignUpPassword ??
-          this.obscureSignUpPassword,
-      obscureConfirmPassword:
-          obscureConfirmPassword ??
-          this.obscureConfirmPassword,
+      obscureLoginPassword: obscureLoginPassword ?? this.obscureLoginPassword,
+      verificationMethod: verificationMethod ?? this.verificationMethod,
+      maskedEmail:
+          clearOtpData ? maskedEmail : (maskedEmail ?? this.maskedEmail),
+      resetToken:
+          clearOtpData ? resetToken : (resetToken ?? this.resetToken),
+      maskedPhone:
+          clearOtpData ? maskedPhone : (maskedPhone ?? this.maskedPhone),
     );
   }
 }

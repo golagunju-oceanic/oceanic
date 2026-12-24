@@ -256,7 +256,24 @@ class _HealthRecordState extends ConsumerState<HealthRecord> {
                 Expanded(
                   child: RefreshIndicator(
                     onRefresh: () async {
-                      await ref.refresh(healthRecordsProvider.future);
+                      final messenger = ScaffoldMessenger.of(context);
+
+                      final success = await ref
+                          .read(healthRecordsProvider.notifier)
+                          .refresh();
+                      if (!mounted || success) return;
+
+                      messenger
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(
+                          SnackBar(
+                            content: const Text(
+                              'Unable to refresh. Check your internet connection.',
+                            ),
+                            behavior: SnackBarBehavior.floating,
+                            backgroundColor: scheme.error,
+                          ),
+                        );
                     },
                     child: CustomScrollView(
                       physics: const AlwaysScrollableScrollPhysics(
@@ -1587,7 +1604,7 @@ class _HealthRecordState extends ConsumerState<HealthRecord> {
 
           FilledButton.icon(
             onPressed: () {
-              ref.invalidate(healthRecordsProvider);
+              ref.read(healthRecordsProvider.notifier).refresh();
             },
             icon: const Icon(Icons.refresh_rounded),
             label: const Text('Try again'),

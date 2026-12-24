@@ -1,7 +1,10 @@
-import 'package:flutter/material.dart';
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
-import 'package:oceanic/features/Telemedicine/data/models/prescription_model.dart';
+import 'package:flutter/material.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
+
 import '../viewmodel/telemedicine_viewmodel.dart';
+import '../widgets/e_prescription_button.dart';
+import '../widgets/e_prescription_view.dart';
 
 class ConnectedCallScreen extends StatefulWidget {
   final TelemedicineViewModel viewModel;
@@ -20,235 +23,266 @@ class ConnectedCallScreen extends StatefulWidget {
 }
 
 class _ConnectedCallScreenState extends State<ConnectedCallScreen> {
-  final TextEditingController _chatController = TextEditingController();
-  final ScrollController _chatScrollController = ScrollController();
-  bool _isComposing = false;
+  static const _panel = Color(0xFF1E1E38);
+  static const _green = Color(0xFF00A884);
 
-  void _scrollToBottom() {
-    if (_chatScrollController.hasClients) {
-      _chatScrollController.animateTo(
-        _chatScrollController.position.maxScrollExtent + 60,
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeOut,
-      );
-    }
+  final _chatController = TextEditingController();
+  final _chatScroll = ScrollController();
+
+  late final String? _appointmentId;
+
+  /// A chat, dialog or prescription sheet opened from this screen.
+  bool _sheetOpen = false;
+
+  /// While a prescription is being written or read, the end of the call must
+  /// not close it.
+  bool _prescriptionOpen = false;
+
+  bool _leaving = false;
+
+  TelemedicineViewModel get _vm => widget.viewModel;
+
+  @override
+  void initState() {
+    super.initState();
+    _appointmentId = _vm.currentAppointmentId;
+    _vm.addListener(_leaveWhenEnded);
+    // In case the call failed before this screen opened.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _leaveWhenEnded());
+    // A phone that goes to sleep stops the camera.
+    WakelockPlus.enable();
+  }
+
+  @override
+  void dispose() {
+    _vm.removeListener(_leaveWhenEnded);
+    WakelockPlus.disable();
+    _chatController.dispose();
+    _chatScroll.dispose();
+    super.dispose();
   }
 
   // ===========================================================================
-  // WHATSAPP-STYLE IN-CALL CHAT DRAWER
+  // LEAVING
   // ===========================================================================
-  void _showChatBottomSheet() {
-    showModalBottomSheet(
+
+  Future<void> _leaveWhenEnded() async {
+    if (_vm.status != ConsultationStatus.ended) return;
+    if (_leaving || _prescriptionOpen) return;
+    _leaving = true;
+
+    // Long enough to read why the call ended.
+    await Future<void>.delayed(
+      Duration(milliseconds: _vm.errorMessage == null ? 1500 : 3000),
+    );
+    if (!mounted) return;
+
+    final navigator = Navigator.of(context);
+    final route = ModalRoute.of(context);
+    if (route == null) return;
+
+    if (_sheetOpen) navigator.popUntil((r) => r == route);
+    if (route.isCurrent) {
+      navigator.pop();
+    } else {
+      // Another screen, such as a new incoming call, is on top. Leave it.
+      navigator.removeRoute(route);
+    }
+  }
+
+  Future<void> _confirmEndCall() async {
+    if (!_vm.isInCall || _sheetOpen) return;
+
+    // Nothing to confirm while it is still ringing.
+    if (_vm.status == ConsultationStatus.ringing) {
+      _vm.endConsultation();
+      return;
+    }
+
+    _sheetOpen = true;
+    final end = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: _panel,
+        title: const Text(
+          'End Consultation?',
+          style: TextStyle(color: Colors.white),
+        ),
+        content: const Text(
+          'You can call again only if there is time left.',
+          style: TextStyle(color: Colors.white70),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Continue Call'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text(
+              'End Session',
+              style: TextStyle(color: Colors.white),
+            ),
+          ),
+        ],
+      ),
+    );
+    _sheetOpen = false;
+    if (end == true) _vm.endConsultation();
+  }
+
+  // ===========================================================================
+  // PRESCRIPTION
+  // ===========================================================================
+
+  Future<void> _openPrescription() async {
+    final appointmentId = _appointmentId;
+    if (appointmentId == null || _prescriptionOpen) return;
+
+    _prescriptionOpen = true;
+    if (widget.isDoctor) {
+      await showEPrescriptionForm(context, appointmentId);
+    } else {
+      await showEPrescriptions(context, appointmentId);
+    }
+    _prescriptionOpen = false;
+
+    if (mounted) _leaveWhenEnded();
+  }
+
+  // ===========================================================================
+  // CHAT
+  // ===========================================================================
+
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_chatScroll.hasClients) return;
+      _chatScroll.animateTo(
+        _chatScroll.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  Future<void> _sendChatMessage() async {
+    final text = _chatController.text.trim();
+    if (text.isEmpty) return;
+
+    _chatController.clear();
+    final sent = await _vm.sendLiveChatMessage(text);
+    if (!mounted) return;
+
+    if (sent) {
+      _scrollToBottom();
+    } else if (_chatController.text.isEmpty) {
+      // Give the text back so nothing typed is lost.
+      _chatController.text = text;
+    }
+  }
+
+  Future<void> _showChat() async {
+    if (_sheetOpen) return;
+    _sheetOpen = true;
+    _scrollToBottom();
+
+    await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF0B141B), // WhatsApp dark background
+      backgroundColor: const Color(0xFF0B141B),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) {
-        return Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.of(ctx).viewInsets.bottom,
-          ),
-          child: SizedBox(
-            height: 480,
-            child: Column(
-              children: [
-                // Header
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
-                  ),
-                  decoration: const BoxDecoration(
-                    color: Color(0xFF1F2C34),
-                    borderRadius: BorderRadius.vertical(
-                      top: Radius.circular(20),
+      builder: (sheetContext) => Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
+        ),
+        child: SizedBox(
+          height: 420,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 4, 0),
+                child: Row(
+                  children: [
+                    const Text(
+                      'Consultation Chat',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                        color: Colors.white,
+                      ),
                     ),
-                  ),
-                  child: Row(
-                    children: [
-                      const CircleAvatar(
-                        radius: 16,
-                        backgroundColor: Color(0xFF00A884),
-                        child: Icon(Icons.chat, size: 18, color: Colors.white),
-                      ),
-                      const SizedBox(width: 10),
-                      const Text(
-                        "Consultation Chat",
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                          color: Colors.white,
-                        ),
-                      ),
-                      const Spacer(),
-                      IconButton(
-                        icon: const Icon(Icons.close, color: Colors.grey),
-                        onPressed: () => Navigator.pop(ctx),
-                      ),
-                    ],
-                  ),
+                    const Spacer(),
+                    IconButton(
+                      tooltip: 'Close chat',
+                      icon: const Icon(Icons.close, color: Colors.grey),
+                      onPressed: () => Navigator.pop(sheetContext),
+                    ),
+                  ],
                 ),
-
-                // Chat Messages List
-                Expanded(
-                  child: ListenableBuilder(
-                    listenable: widget.viewModel,
-                    builder: (context, _) {
-                      final messages = widget.viewModel.chatMessages;
-
-                      if (messages.isEmpty) {
-                        return Center(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 8,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF182229),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: const Text(
-                              "🔒 Messages are encrypted for this consultation.",
-                              style: TextStyle(
-                                color: Color(0xFFFFD279),
-                                fontSize: 12,
-                              ),
-                            ),
-                          ),
-                        );
-                      }
-
-                      return ListView.builder(
-                        controller: _chatScrollController,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
-                        itemCount: messages.length,
-                        itemBuilder: (context, i) {
-                          final msg = messages[i];
-                          final isMe = widget.isDoctor
-                              ? msg.isDoctor
-                              : msg.isEnrollee;
-
-                          final timeStr =
-                              "${msg.sentAt.hour.toString().padLeft(2, '0')}:${msg.sentAt.minute.toString().padLeft(2, '0')}";
-
-                          return Align(
-                            alignment: isMe
-                                ? Alignment.centerRight
-                                : Alignment.centerLeft,
-                            child: Container(
-                              margin: const EdgeInsets.symmetric(vertical: 3),
-                              padding: const EdgeInsets.fromLTRB(12, 8, 10, 6),
-                              constraints: BoxConstraints(
-                                maxWidth:
-                                    MediaQuery.of(context).size.width * 0.75,
-                              ),
-                              decoration: BoxDecoration(
-                                color: isMe
-                                    ? const Color(0xFF005C4B)
-                                    : const Color(0xFF1F2C34),
-                                borderRadius: BorderRadius.only(
-                                  topLeft: const Radius.circular(12),
-                                  topRight: const Radius.circular(12),
-                                  bottomLeft: Radius.circular(isMe ? 12 : 0),
-                                  bottomRight: Radius.circular(isMe ? 0 : 12),
-                                ),
-                              ),
-                              child: Wrap(
-                                alignment: WrapAlignment.end,
-                                crossAxisAlignment: WrapCrossAlignment.end,
-                                children: [
-                                  Text(
-                                    msg.content,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 14,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        timeStr,
-                                        style: const TextStyle(
-                                          color: Colors.white54,
-                                          fontSize: 10,
-                                        ),
-                                      ),
-                                      if (isMe) ...[
-                                        const SizedBox(width: 4),
-                                        const Icon(
-                                          Icons.done_all,
-                                          color: Color(0xFF53BDEB),
-                                          size: 14,
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      );
-                    },
-                  ),
+              ),
+              Expanded(
+                child: ListenableBuilder(
+                  listenable: _vm,
+                  builder: (context, _) => _chatList(context),
                 ),
+              ),
+              _chatInput(),
+            ],
+          ),
+        ),
+      ),
+    );
 
-                // WhatsApp Input Bar
-                Container(
-                  padding: const EdgeInsets.fromLTRB(8, 6, 8, 10),
-                  color: const Color(0xFF1F2C34),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF2A3942),
-                            borderRadius: BorderRadius.circular(24),
-                          ),
-                          child: TextField(
-                            controller: _chatController,
-                            style: const TextStyle(color: Colors.white),
-                            decoration: const InputDecoration(
-                              hintText: "Type a message...",
-                              hintStyle: TextStyle(
-                                color: Colors.grey,
-                                fontSize: 14,
-                              ),
-                              border: InputBorder.none,
-                              contentPadding: EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 10,
-                              ),
-                              isDense: true,
-                            ),
-                            onChanged: (val) {
-                              setState(
-                                () => _isComposing = val.trim().isNotEmpty,
-                              );
-                            },
-                            onSubmitted: (_) => _sendChatMessage(),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      CircleAvatar(
-                        radius: 20,
-                        backgroundColor: const Color(0xFF00A884),
-                        child: IconButton(
-                          iconSize: 18,
-                          icon: const Icon(Icons.send, color: Colors.white),
-                          onPressed: _sendChatMessage,
-                        ),
-                      ),
-                    ],
-                  ),
+    _sheetOpen = false;
+  }
+
+  Widget _chatList(BuildContext context) {
+    final messages = _vm.chatMessages;
+    if (messages.isEmpty) {
+      return const Center(
+        child: Text('No messages yet', style: TextStyle(color: Colors.white54)),
+      );
+    }
+
+    return ListView.builder(
+      controller: _chatScroll,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      itemCount: messages.length,
+      itemBuilder: (context, i) {
+        final message = messages[i];
+        final isMe = widget.isDoctor ? message.isDoctor : message.isEnrollee;
+        final at = message.sentAt.toLocal();
+        final time =
+            '${at.hour.toString().padLeft(2, '0')}:'
+            '${at.minute.toString().padLeft(2, '0')}';
+
+        return Align(
+          alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+          child: Container(
+            margin: const EdgeInsets.symmetric(vertical: 3),
+            padding: const EdgeInsets.fromLTRB(12, 8, 10, 6),
+            constraints: BoxConstraints(
+              maxWidth: MediaQuery.sizeOf(context).width * 0.75,
+            ),
+            decoration: BoxDecoration(
+              color: isMe ? const Color(0xFF005C4B) : const Color(0xFF1F2C34),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.end,
+              spacing: 8,
+              children: [
+                Text(
+                  message.content,
+                  style: const TextStyle(color: Colors.white, fontSize: 14),
+                ),
+                Text(
+                  time,
+                  style: const TextStyle(color: Colors.white54, fontSize: 10),
                 ),
               ],
             ),
@@ -258,268 +292,39 @@ class _ConnectedCallScreenState extends State<ConnectedCallScreen> {
     );
   }
 
-  void _sendChatMessage() {
-    final text = _chatController.text.trim();
-    if (text.isEmpty) return;
-
-    widget.viewModel.sendLiveChatMessage(text);
-    _chatController.clear();
-    setState(() => _isComposing = false);
-
-    Future.delayed(const Duration(milliseconds: 100), _scrollToBottom);
-  }
-
-  // ===========================================================================
-  // PRESCRIPTION DIALOG FOR DOCTORS
-  // ===========================================================================
-  void _showPrescriptionDialog() {
-    final diagCtrl = TextEditingController();
-    final items = <PrescriptionItemModel>[];
-    final drugCtrl = TextEditingController();
-    final doseCtrl = TextEditingController();
-    final freqCtrl = TextEditingController(text: 'Daily');
-    final daysCtrl = TextEditingController(text: '5');
-
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          return AlertDialog(
-            backgroundColor: const Color(0xFF1E1E38),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-            ),
-            title: const Text(
-              "Issue Medical Prescription",
-              style: TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.bold,
-                fontSize: 18,
-              ),
-            ),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  TextField(
-                    controller: diagCtrl,
-                    style: const TextStyle(color: Colors.white),
-                    decoration: const InputDecoration(
-                      labelText: "Clinical Diagnosis",
-                      labelStyle: TextStyle(color: Colors.grey),
-                      enabledBorder: UnderlineInputBorder(
-                        borderSide: BorderSide(color: Colors.grey),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    "Medications",
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-
-                  // Added Items List
-                  if (items.isNotEmpty)
-                    ...items.map(
-                      (item) => Container(
-                        margin: const EdgeInsets.only(bottom: 6),
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF2A2A54),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                "${item.drugName} - ${item.dosage} (${item.frequency}, ${item.durationDays}d)",
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ),
-                            IconButton(
-                              icon: const Icon(
-                                Icons.delete_outline,
-                                size: 16,
-                                color: Colors.redAccent,
-                              ),
-                              onPressed: () {
-                                setDialogState(() => items.remove(item));
-                              },
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-
-                  // Add Item Inputs
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: drugCtrl,
-                          style: const TextStyle(color: Colors.white),
-                          decoration: const InputDecoration(
-                            labelText: "Drug Name",
-                            labelStyle: TextStyle(
-                              color: Colors.grey,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: doseCtrl,
-                          style: const TextStyle(color: Colors.white),
-                          decoration: const InputDecoration(
-                            labelText: "Dosage (e.g. 500mg)",
-                            labelStyle: TextStyle(
-                              color: Colors.grey,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: freqCtrl,
-                          style: const TextStyle(color: Colors.white),
-                          decoration: const InputDecoration(
-                            labelText: "Frequency",
-                            labelStyle: TextStyle(
-                              color: Colors.grey,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: daysCtrl,
-                          keyboardType: TextInputType.number,
-                          style: const TextStyle(color: Colors.white),
-                          decoration: const InputDecoration(
-                            labelText: "Days",
-                            labelStyle: TextStyle(
-                              color: Colors.grey,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton.icon(
-                      icon: const Icon(Icons.add, size: 18),
-                      label: const Text("Add Drug"),
-                      onPressed: () {
-                        if (drugCtrl.text.trim().isEmpty) return;
-                        setDialogState(() {
-                          items.add(
-                            PrescriptionItemModel(
-                              drugName: drugCtrl.text.trim(),
-                              dosage: doseCtrl.text.trim().isEmpty
-                                  ? '1 tab'
-                                  : doseCtrl.text.trim(),
-                              frequency: freqCtrl.text.trim().isEmpty
-                                  ? 'Daily'
-                                  : freqCtrl.text.trim(),
-                              durationDays:
-                                  int.tryParse(daysCtrl.text.trim()) ?? 5,
-                            ),
-                          );
-                          drugCtrl.clear();
-                          doseCtrl.clear();
-                        });
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text(
-                  "Cancel",
-                  style: TextStyle(color: Colors.grey),
+  Widget _chatInput() {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(8, 6, 8, 10),
+      color: const Color(0xFF1F2C34),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _chatController,
+              style: const TextStyle(color: Colors.white),
+              decoration: InputDecoration(
+                hintText: 'Type a message...',
+                hintStyle: const TextStyle(color: Colors.grey, fontSize: 14),
+                filled: true,
+                fillColor: const Color(0xFF2A3942),
+                isDense: true,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(24),
+                  borderSide: BorderSide.none,
                 ),
               ),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
-                onPressed: () {
-                  if (diagCtrl.text.trim().isEmpty) return;
-                  Navigator.pop(ctx);
-                  widget.viewModel.submitPrescription(
-                    diagnosis: diagCtrl.text.trim(),
-                    items: items.isEmpty
-                        ? [
-                            PrescriptionItemModel(
-                              drugName: 'Prescription as instructed',
-                              dosage: 'As advised',
-                              frequency: 'Daily',
-                              durationDays: 5,
-                            ),
-                          ]
-                        : items,
-                  );
-                },
-                child: const Text(
-                  "Complete & Sign",
-                  style: TextStyle(color: Colors.white),
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  void _confirmEndCall() {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1E1E38),
-        title: const Text(
-          "End Consultation?",
-          style: TextStyle(color: Colors.white),
-        ),
-        content: const Text(
-          "Are you sure you want to end this consultation session?",
-          style: TextStyle(color: Colors.white70),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text("Continue Call"),
+              onSubmitted: (_) => _sendChatMessage(),
+            ),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
-            onPressed: () {
-              Navigator.pop(ctx);
-              widget.viewModel.endConsultation();
-            },
-            child: const Text(
-              "End Session",
-              style: TextStyle(color: Colors.white),
+          const SizedBox(width: 6),
+          CircleAvatar(
+            radius: 20,
+            backgroundColor: _green,
+            child: IconButton(
+              tooltip: 'Send',
+              iconSize: 18,
+              icon: const Icon(Icons.send, color: Colors.white),
+              onPressed: _sendChatMessage,
             ),
           ),
         ],
@@ -527,234 +332,236 @@ class _ConnectedCallScreenState extends State<ConnectedCallScreen> {
     );
   }
 
+  // ===========================================================================
+  // CALL VIEW
+  // ===========================================================================
+
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: widget.viewModel,
-      builder: (context, _) {
-        final vm = widget.viewModel;
-
-        if (vm.status == ConsultationStatus.ended) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (Navigator.canPop(context)) Navigator.pop(context);
-          });
-        }
-
-        return Scaffold(
-          backgroundColor: const Color(0xFF0F0F1A),
-          body: SafeArea(
-            child: Stack(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _confirmEndCall();
+      },
+      child: Scaffold(
+        backgroundColor: const Color(0xFF0F0F1A),
+        // The keyboard must not squash the video.
+        resizeToAvoidBottomInset: false,
+        body: SafeArea(
+          child: ListenableBuilder(
+            listenable: _vm,
+            builder: (context, _) => Stack(
               children: [
-                // =============================================================
-                // 1. VIDEO CALL: REMOTE VIDEO STREAM (Aspect Fill Full Screen)
-                // =============================================================
-                if (widget.isVideo && vm.remoteUid != null && vm.engine != null)
-                  AgoraVideoView(
-                    controller: VideoViewController.remote(
-                      rtcEngine: vm.engine!,
-                      canvas: VideoCanvas(
-                        uid: vm.remoteUid,
-                        renderMode:
-                            RenderModeType.renderModeHidden, // Aspect Fill
-                      ),
-                      connection: RtcConnection(channelId: vm.currentChannel),
-                      // ⚠️ Default native TextureView on Android (fixes black screen)
-                    ),
-                  )
-                // =============================================================
-                // 2. AUDIO CALL OR CONNECTING PLACEHOLDER
-                // =============================================================
-                else
-                  Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        CircleAvatar(
-                          radius: 55,
-                          backgroundColor: Colors.blueAccent.withValues(
-                            alpha: 0.15,
-                          ),
-                          child: Icon(
-                            widget.isVideo ? Icons.videocam : Icons.person,
-                            size: 60,
-                            color: Colors.blueAccent,
-                          ),
-                        ),
-                        const SizedBox(height: 24),
-                        if (vm.status == ConsultationStatus.connecting) ...[
-                          const CircularProgressIndicator(
-                            color: Colors.blueAccent,
-                          ),
-                          const SizedBox(height: 16),
-                        ],
-                        Text(
-                          vm.remoteUid != null
-                              ? "Consultation Active"
-                              : vm.statusMessage.isNotEmpty
-                              ? vm.statusMessage
-                              : "Waiting for other party to connect...",
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w500,
-                          ),
-                          textAlign: TextAlign.center,
-                        ),
-                      ],
-                    ),
-                  ),
-
-                // =============================================================
-                // 3. LOCAL VIDEO PREVIEW (Top-Right Picture-in-Picture)
-                // =============================================================
-                if (widget.isVideo &&
-                    vm.isJoined &&
-                    !vm.isVideoDisabled &&
-                    vm.engine != null)
-                  Positioned(
-                    top: 20,
-                    right: 20,
-                    width: 110,
-                    height: 155,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(14),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          border: Border.all(color: Colors.white30),
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: AgoraVideoView(
-                          controller: VideoViewController(
-                            rtcEngine: vm.engine!,
-                            canvas: const VideoCanvas(
-                              uid: 0,
-                              renderMode: RenderModeType.renderModeHidden,
-                            ),
-                            // ⚠️ Default native TextureView on Android
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-
-                // =============================================================
-                // 4. TOP CONTROLS (Doctor Prescription Button)
-                // =============================================================
-                Positioned(
-                  top: 16,
-                  left: 16,
-                  child: Row(
-                    children: [
-                      if (widget.isDoctor)
-                        ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF00A884),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                          icon: const Icon(
-                            Icons.note_alt_outlined,
-                            color: Colors.white,
-                            size: 18,
-                          ),
-                          label: const Text(
-                            "Prescribe",
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          onPressed: _showPrescriptionDialog,
-                        ),
-                    ],
-                  ),
-                ),
-
-                // =============================================================
-                // 5. BOTTOM IN-CALL CONTROLS BAR
-                // =============================================================
-                Positioned(
-                  bottom: 24,
-                  left: 16,
-                  right: 16,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1E1E38).withValues(alpha: 0.95),
-                      borderRadius: BorderRadius.circular(28),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.4),
-                          blurRadius: 16,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        // Mute Mic Toggle
-                        IconButton(
-                          iconSize: 26,
-                          color: Colors.white,
-                          icon: Icon(vm.isMuted ? Icons.mic_off : Icons.mic),
-                          onPressed: vm.toggleMute,
-                        ),
-
-                        // Video Cam Toggle
-                        if (widget.isVideo)
-                          IconButton(
-                            iconSize: 26,
-                            color: Colors.white,
-                            icon: Icon(
-                              vm.isVideoDisabled
-                                  ? Icons.videocam_off
-                                  : Icons.videocam,
-                            ),
-                            onPressed: vm.toggleVideo,
-                          ),
-
-                        // Switch Camera (Flip)
-                        if (widget.isVideo)
-                          IconButton(
-                            iconSize: 26,
-                            color: Colors.white,
-                            icon: const Icon(Icons.cameraswitch_outlined),
-                            onPressed: () => vm.engine?.switchCamera(),
-                          ),
-
-                        // WhatsApp Chat Button
-                        IconButton(
-                          iconSize: 26,
-                          color: Colors.white,
-                          icon: const Icon(Icons.chat_bubble_outline),
-                          onPressed: _showChatBottomSheet,
-                        ),
-
-                        // Hang Up Call Button
-                        FloatingActionButton.small(
-                          heroTag: "end_call_btn",
-                          backgroundColor: Colors.redAccent,
-                          onPressed: _confirmEndCall,
-                          child: const Icon(
-                            Icons.call_end,
-                            color: Colors.white,
-                            size: 20,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+                Positioned.fill(child: _mainView()),
+                if (widget.isVideo && _vm.localVideo != null) _localPreview(),
+                Positioned(top: 16, left: 16, child: _topLeft()),
+                Positioned(bottom: 24, left: 16, right: 16, child: _bottom()),
               ],
             ),
           ),
-        );
-      },
+        ),
+      ),
+    );
+  }
+
+  Widget _mainView() {
+    final remote = _vm.remoteVideo;
+    final showVideo = widget.isVideo && remote != null;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (showVideo)
+          AgoraVideoView(key: ObjectKey(remote), controller: remote),
+        // Covers the video instead of removing it, so it returns at once.
+        if (!showVideo || !_vm.isRemoteVideoOn)
+          ColoredBox(color: const Color(0xFF0F0F1A), child: _placeholder()),
+      ],
+    );
+  }
+
+  Widget _placeholder() {
+    final isConnected = _vm.remoteUid != null;
+    final text = isConnected && widget.isVideo
+        ? 'The other camera is off'
+        : _vm.statusMessage;
+
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        CircleAvatar(
+          radius: 55,
+          backgroundColor: Colors.blueAccent.withValues(alpha: 0.15),
+          child: const Icon(Icons.person, size: 60, color: Colors.blueAccent),
+        ),
+        const SizedBox(height: 24),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 32),
+          child: Text(
+            text,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 16,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _localPreview() {
+    return Positioned(
+      top: 16,
+      right: 16,
+      width: 110,
+      height: 155,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            AgoraVideoView(
+              key: ObjectKey(_vm.localVideo),
+              controller: _vm.localVideo!,
+            ),
+            if (_vm.isVideoDisabled)
+              const ColoredBox(
+                color: _panel,
+                child: Icon(Icons.videocam_off, color: Colors.white54),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _topLeft() {
+    final showPrescription = widget.isDoctor
+        ? _vm.status == ConsultationStatus.connected
+        : _vm.hasPrescription;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ValueListenableBuilder<Duration?>(
+          valueListenable: _vm.timeLeft,
+          builder: (context, left, _) {
+            if (left == null) return const SizedBox.shrink();
+            final minutes = left.inMinutes.toString().padLeft(2, '0');
+            final seconds = (left.inSeconds % 60).toString().padLeft(2, '0');
+            return _pill(
+              '$minutes:$seconds left',
+              color: left.inSeconds <= 120 ? Colors.redAccent : _panel,
+            );
+          },
+        ),
+        if (showPrescription) ...[
+          const SizedBox(height: 10),
+          FloatingActionButton.extended(
+            heroTag: 'prescription_$_appointmentId',
+            backgroundColor: _green,
+            foregroundColor: Colors.white,
+            icon: const Icon(Icons.medication_outlined, size: 18),
+            label: Text(widget.isDoctor ? 'Prescribe' : 'View prescription'),
+            onPressed: _openPrescription,
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _pill(String text, {required Color color}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.9),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        text,
+        style: const TextStyle(
+          color: Colors.white,
+          fontWeight: FontWeight.w600,
+          fontFeatures: [FontFeature.tabularFigures()],
+        ),
+      ),
+    );
+  }
+
+  Widget _bottom() {
+    final notice = _vm.notice;
+    final network = _vm.networkMessage;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (notice != null) ...[
+          _pill(notice, color: Colors.orange.shade800),
+          const SizedBox(height: 8),
+        ],
+        if (network != null) ...[
+          _pill(network, color: Colors.black87),
+          const SizedBox(height: 8),
+        ],
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+          decoration: BoxDecoration(
+            color: _panel.withValues(alpha: 0.95),
+            borderRadius: BorderRadius.circular(28),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              _control(
+                _vm.isMuted ? Icons.mic_off : Icons.mic,
+                _vm.isMuted ? 'Unmute' : 'Mute',
+                _vm.toggleMute,
+              ),
+              _control(
+                _vm.isSpeakerOn ? Icons.volume_up : Icons.hearing,
+                _vm.isSpeakerOn ? 'Speaker off' : 'Speaker on',
+                _vm.toggleSpeaker,
+              ),
+              if (widget.isVideo) ...[
+                _control(
+                  _vm.isVideoDisabled ? Icons.videocam_off : Icons.videocam,
+                  _vm.isVideoDisabled ? 'Turn camera on' : 'Turn camera off',
+                  _vm.toggleVideo,
+                ),
+                _control(
+                  Icons.cameraswitch_outlined,
+                  'Switch camera',
+                  _vm.switchCamera,
+                ),
+              ],
+              _control(Icons.chat_bubble_outline, 'Chat', _showChat),
+              FloatingActionButton.small(
+                heroTag: 'end_call_$_appointmentId',
+                tooltip: 'End call',
+                backgroundColor: Colors.redAccent,
+                onPressed: _confirmEndCall,
+                child: const Icon(
+                  Icons.call_end,
+                  color: Colors.white,
+                  size: 20,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _control(IconData icon, String tooltip, VoidCallback onPressed) {
+    return IconButton(
+      tooltip: tooltip,
+      iconSize: 24,
+      color: Colors.white,
+      icon: Icon(icon),
+      onPressed: _vm.isInCall ? onPressed : null,
     );
   }
 }

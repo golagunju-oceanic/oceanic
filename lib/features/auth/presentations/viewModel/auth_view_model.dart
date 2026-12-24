@@ -1,288 +1,246 @@
-import 'dart:async';
-
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-
-import 'package:oceanic/core/network/network_exception.dart';
-import 'package:oceanic/core/services/notification_device_service.dart';
-
-import 'package:oceanic/features/auth/presentations/provider/auth_provider.dart';
-
 import '../../data/models/login_request.dart';
-import '../../data/models/register_request.dart';
-
-import '../../domain/usecases/login_usecase.dart';
-import '../../domain/usecases/me_usecase.dart';
-import '../../domain/usecases/register_usecase.dart';
-import '../../domain/usecases/forgot_password_usecase.dart';
-import '../../domain/usecases/reset_password_usecase.dart';
-
+import '../provider/auth_provider.dart';
 import '../state/auth_state.dart';
+import 'package:local_auth/local_auth.dart';
+import 'package:oceanic/features/Telemedicine/data/datasource/call_notification_service.dart';
 
 class AuthViewModel extends Notifier<AuthState> {
-  late final LoginUseCase loginUseCase;
-  late final RegisterUseCase registerUseCase;
-  late final MeUsecase meUseCase;
-  late final ForgotPasswordUsecase forgotPasswordUseCase;
-  late final ResetPasswordUseCase resetPasswordUseCase;
-
-  late final FlutterSecureStorage storage;
-
-  late final NotificationDeviceService notificationDeviceService;
+  final LocalAuthentication _localAuth = LocalAuthentication();
 
   @override
   AuthState build() {
-    loginUseCase = ref.read(loginUseCaseProvider);
-    registerUseCase = ref.read(registerUseCaseProvider);
-    meUseCase = ref.read(meUseCaseProvider);
-
-    forgotPasswordUseCase = ref.read(forgotPasswordUseCaseProvider);
-
-    resetPasswordUseCase = ref.read(resetPasswordUseCaseProvider);
-
-    storage = ref.read(secureStorageProvider);
-
-    notificationDeviceService = ref.read(notificationDeviceServiceProvider);
-
     return const AuthState();
-  }
-
-  // =====================================================
-  // START NOTIFICATION REGISTRATION AFTER AUTHENTICATION
-  // =====================================================
-
-  void _registerAuthenticatedDevice() {
-    final user = state.user;
-    final token = state.token;
-
-    if (user == null || token == null || token.isEmpty) {
-      return;
-    }
-
-    // The current Node.js notification endpoints
-    // are available to enrollees only.
-    if (user.role.toLowerCase() != 'member') {
-      return;
-    }
-
-    final memberId = user.memberId?.trim();
-
-    if (memberId == null || memberId.isEmpty) {
-      return;
-    }
-
-    // This is deliberately non-blocking.
-    // FCM failures must not prevent login.
-    unawaited(
-      notificationDeviceService.start(memberId: memberId).catchError((
-        Object error,
-      ) {
-        debugPrint('Notification registration could not start: $error');
-      }),
-    );
-  }
-
-  // =====================================================
-  // LOGIN
-  // =====================================================
-
-  Future<void> login(LoginRequest request) async {
-    try {
-      state = state.copyWith(isLoading: true, error: null);
-
-      final response = await loginUseCase(request);
-
-      // The JWT must be saved before making
-      // authenticated notification requests.
-      await storage.write(key: 'token', value: response.token);
-
-      state = state.copyWith(
-        token: response.token,
-        user: response.user,
-        isLoading: false,
-        error: null,
-      );
-
-      // Existing profile loading behaviour.
-      await loadProfile();
-
-      // Register the device after authentication.
-      _registerAuthenticatedDevice();
-    } catch (e) {
-      final message = e is NetworkException
-          ? e.message
-          : 'Something went wrong during login';
-
-      state = state.copyWith(isLoading: false, error: message);
-    }
-  }
-
-  // =====================================================
-  // REGISTER
-  // =====================================================
-
-  Future<void> register(RegisterRequest request) async {
-    try {
-      state = state.copyWith(isLoading: true, error: null);
-
-      final response = await registerUseCase(request);
-
-      await storage.write(key: 'token', value: response.token);
-
-      state = state.copyWith(
-        token: response.token,
-        user: response.user,
-        isLoading: false,
-        error: null,
-      );
-
-      await loadProfile();
-
-      _registerAuthenticatedDevice();
-    } catch (e) {
-      state = state.copyWith(
-        isLoading: false,
-        error: e is NetworkException ? e.message : e.toString(),
-      );
-    }
-  }
-
-  // =====================================================
-  // LOAD FULL PROFILE
-  // =====================================================
-
-  Future<void> loadProfile() async {
-    try {
-      state = state.copyWith(isLoading: true, error: null);
-
-      final user = await meUseCase();
-
-      state = state.copyWith(isLoading: false, user: user, error: null);
-    } catch (e) {
-      state = state.copyWith(
-        isLoading: false,
-        error: e is NetworkException ? e.message : 'Unable to load profile',
-      );
-    }
-  }
-
-  // =====================================================
-  // FORGOT PASSWORD
-  // =====================================================
-
-  Future<void> forgotPassword(String memberId) async {
-    try {
-      state = state.copyWith(isLoading: true, error: null);
-
-      await forgotPasswordUseCase(memberId);
-
-      state = state.copyWith(isLoading: false, error: null);
-    } catch (e) {
-      state = state.copyWith(isLoading: false, error: e.toString());
-    }
-  }
-
-  // =====================================================
-  // RESET PASSWORD
-  // =====================================================
-
-  Future<void> resetPassword({
-    required String token,
-    required String password,
-  }) async {
-    try {
-      state = state.copyWith(isLoading: true, error: null);
-
-      await resetPasswordUseCase(token: token, password: password);
-
-      state = state.copyWith(isLoading: false, error: null);
-    } catch (e) {
-      state = state.copyWith(isLoading: false, error: e.toString());
-    }
-  }
-
-  // =====================================================
-  // LOGOUT
-  // =====================================================
-
-  Future<void> logout() async {
-    try {
-      // Unregister while the JWT is still available.
-      // A timeout prevents an unavailable backend
-      // from keeping the user stuck on logout.
-      await notificationDeviceService.stop().timeout(
-        const Duration(seconds: 5),
-      );
-    } catch (error) {
-      debugPrint('Unable to unregister FCM device: $error');
-    } finally {
-      // Always clear authentication locally.
-      await storage.delete(key: 'token');
-
-      state = const AuthState();
-    }
-  }
-
-  // =====================================================
-  // AUTH UI CONTROLS
-  // =====================================================
-
-  void setLoginView(bool value) {
-    state = state.copyWith(isLoginView: value);
   }
 
   void toggleLoginPassword() {
     state = state.copyWith(obscureLoginPassword: !state.obscureLoginPassword);
   }
 
-  void toggleSignUpPassword() {
-    state = state.copyWith(obscureSignUpPassword: !state.obscureSignUpPassword);
+  void setVerificationMethod(String method) {
+    state = state.copyWith(verificationMethod: method);
   }
 
-  void toggleConfirmPassword() {
-    state = state.copyWith(
-      obscureConfirmPassword: !state.obscureConfirmPassword,
-    );
+  void clearError() {
+    state = state.copyWith(error: null);
   }
 
-  // =====================================================
-  // RESTORE EXISTING SESSION
-  // =====================================================
-
+  /// App Startup: Check if token exists in FlutterSecureStorage and fetch user profile
   Future<void> initialize() async {
-    state = state.copyWith(isLoading: true, error: null);
-
     try {
+      final storage = ref.read(secureStorageProvider);
       final token = await storage.read(key: 'token');
 
       if (token == null || token.isEmpty) {
-        state = state.copyWith(isLoading: false);
+        state = state.copyWith(isAuthenticated: false, isLoading: false);
         return;
       }
 
-      state = state.copyWith(token: token);
-
+      state = state.copyWith(isLoading: true, token: token);
+      final meUseCase = ref.read(meUseCaseProvider);
       final user = await meUseCase();
 
       state = state.copyWith(
-        token: token,
-        user: user,
         isLoading: false,
-        error: null,
+        isAuthenticated: true,
+        user: user,
       );
-
-      // Register automatically on app reopening.
-      _registerAuthenticatedDevice();
-    } catch (e) {
-      // Preserve the JWT if this was a temporary
-      // network or profile-loading failure.
+    } catch (_) {
       state = state.copyWith(
         isLoading: false,
-        error: e is NetworkException
-            ? e.message
-            : 'Unable to restore your profile',
+        isAuthenticated: false,
+        user: null,
+        token: null,
       );
+    }
+  }
+
+  /// Log In User & Save Token to Storage
+  Future<void> login(LoginRequest request) async {
+    state = state.copyWith(isLoading: true, error: null);
+
+    try {
+      final loginUseCase = ref.read(loginUseCaseProvider);
+      final response = await loginUseCase(request);
+
+      // Save token to secure storage so dioProvider reads it on all subsequent requests
+      final storage = ref.read(secureStorageProvider);
+      await storage.write(key: 'token', value: response.token);
+      await storage.write(key: 'bio_identifier', value: request.identifier);
+      await storage.write(key: 'bio_password', value: request.password);
+
+      state = state.copyWith(
+        isLoading: false,
+        isAuthenticated: true,
+        user: response.user,
+        token: response.token,
+      );
+    } catch (e) {
+      state = state.copyWith(isLoading: false, error: e.toString());
+    }
+  }
+
+  String _resolveViaChannel(String? method) {
+    final normalized = method?.toLowerCase().trim();
+    if (normalized == 'sms' || normalized == 'phone') return 'sms';
+    if (normalized == 'email') return 'email';
+    return 'both';
+  }
+
+  /// Step 1: Request Password Reset OTP
+  Future<bool> requestPasswordResetOtp(String identifier, {String? via}) async {
+    state = state.copyWith(isLoading: true, error: null);
+
+    try {
+      final forgotPasswordUseCase = ref.read(forgotPasswordUseCaseProvider);
+      final channel = via ?? _resolveViaChannel(state.verificationMethod);
+      final result = await forgotPasswordUseCase(identifier, via: channel);
+
+      state = state.copyWith(
+        isLoading: false,
+        clearOtpData: true,
+        maskedEmail: result.maskedEmail,
+        maskedPhone: result.maskedPhone,
+      );
+      return true;
+    } catch (e) {
+      state = state.copyWith(isLoading: false, error: e.toString());
+      return false;
+    }
+  }
+
+  /// Step 2: Verify 6-digit OTP
+  Future<bool> verifyOtp({
+    required String identifier,
+    required String otp,
+  }) async {
+    state = state.copyWith(isLoading: true, error: null);
+
+    try {
+      final verifyOtpUseCase = ref.read(verifyOtpUseCaseProvider);
+      final resetToken = await verifyOtpUseCase(
+        identifier: identifier,
+        otp: otp,
+      );
+
+      state = state.copyWith(isLoading: false, resetToken: resetToken);
+      return true;
+    } catch (e) {
+      state = state.copyWith(isLoading: false, error: e.toString());
+      return false;
+    }
+  }
+
+  /// Step 3: Complete Password Reset
+  Future<bool> resetPassword({
+    required String newPassword,
+    String? resetToken,
+    String? identifier,
+    String? otp,
+  }) async {
+    state = state.copyWith(isLoading: true, error: null);
+
+    try {
+      final resetPasswordUseCase = ref.read(resetPasswordUseCaseProvider);
+      await resetPasswordUseCase(
+        newPassword: newPassword,
+        resetToken: resetToken ?? state.resetToken,
+        identifier: identifier,
+        otp: otp,
+      );
+
+      state = state.copyWith(isLoading: false, clearOtpData: true);
+      return true;
+    } catch (e) {
+      state = state.copyWith(isLoading: false, error: e.toString());
+      return false;
+    }
+  }
+
+  /// Log Out
+  Future<void> logout() async {
+    CallNotificationService.disconnect();
+
+    final storage = ref.read(secureStorageProvider);
+    await storage.delete(key: 'token');
+
+    state = const AuthState();
+  }
+
+  Future<bool> canUseBiometrics() async {
+    try {
+      final isSupported = await _localAuth.isDeviceSupported();
+      final canCheck = await _localAuth.canCheckBiometrics;
+      return isSupported || canCheck;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> isFaceIdPreferred() async {
+    try {
+      final biometrics = await _localAuth.getAvailableBiometrics();
+      return biometrics.contains(BiometricType.face) &&
+          !biometrics.contains(BiometricType.fingerprint);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> loginWithBiometrics() async {
+    state = state.copyWith(error: null);
+
+    try {
+      final storage = ref.read(secureStorageProvider);
+      final savedId = await storage.read(key: 'bio_identifier');
+      final savedPassword = await storage.read(key: 'bio_password');
+
+      if (savedId == null ||
+          savedId.isEmpty ||
+          savedPassword == null ||
+          savedPassword.isEmpty) {
+        state = state.copyWith(
+          error:
+              'Please log in once with your ID and password to enable biometric sign-in.',
+        );
+        return false;
+      }
+
+      final canCheck = await canUseBiometrics();
+      if (!canCheck) {
+        state = state.copyWith(
+          error: 'Biometric authentication is not set up on this device.',
+        );
+        return false;
+      }
+
+      // Trigger OS Fingerprint / Face ID prompt (local_auth 3.0+ API)
+      final didAuthenticate = await _localAuth.authenticate(
+        localizedReason: 'Sign in to your Oceanic Health account',
+        biometricOnly: true,
+        persistAcrossBackgrounding: true,
+      );
+
+      if (!didAuthenticate) {
+        return false;
+      }
+
+      // Credentials verified -> Log in via standard API
+      await login(LoginRequest(identifier: savedId, password: savedPassword));
+
+      return state.isAuthenticated && state.error == null;
+    } on LocalAuthException catch (e) {
+      if (e.code == LocalAuthExceptionCode.userCanceled ||
+          e.code == LocalAuthExceptionCode.systemCanceled) {
+        return false; // User dismissed prompt, no error snackbar needed
+      }
+      state = state.copyWith(
+        error: 'Biometric authentication failed: ${e.code.name}',
+      );
+      return false;
+    } catch (e) {
+      state = state.copyWith(error: e.toString());
+      return false;
     }
   }
 }

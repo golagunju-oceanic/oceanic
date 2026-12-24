@@ -8,7 +8,7 @@ class DoctorModel {
   final String id;
   final String doctorId; // Public doctor code e.g. DOC-001
   final String fullName;
-  final String? specialty;
+  // final String? specialty;
   final String telemedicineStatus; // "ONLINE" | "OFFLINE"
   final bool isOnline;
 
@@ -16,7 +16,7 @@ class DoctorModel {
     required this.id,
     required this.doctorId,
     required this.fullName,
-    this.specialty,
+    // this.specialty,
     required this.telemedicineStatus,
     required this.isOnline,
   });
@@ -31,7 +31,7 @@ class DoctorModel {
       doctorId:
           json['doctor_id']?.toString() ?? json['doctorId']?.toString() ?? '',
       fullName: json['fullName']?.toString() ?? 'Doctor',
-      specialty: json['specialty']?.toString() ?? 'General Physician',
+      // specialty: json['specialty']?.toString() ?? 'General Physician',
       telemedicineStatus: status,
       isOnline: online,
     );
@@ -42,7 +42,6 @@ class DoctorModel {
       'id': id,
       'doctor_id': doctorId,
       'fullName': fullName,
-      'specialty': specialty,
       'telemedicineStatus': telemedicineStatus,
       'isOnline': isOnline,
     };
@@ -140,7 +139,7 @@ class PatientSummary {
   final String? photo;
 
   PatientSummary({
-      required this.id,
+    required this.id,
     this.memberId,
     required this.firstName,
     this.middleName,
@@ -152,13 +151,15 @@ class PatientSummary {
   });
 
   String get fullName {
-    final parts = [firstName, middleName, lastName]
-        .where((s) => s != null && s.trim().isNotEmpty)
-        .map((s) => s!.trim());
+    final parts = [
+      firstName,
+      middleName,
+      lastName,
+    ].where((s) => s != null && s.trim().isNotEmpty).map((s) => s!.trim());
     return parts.isEmpty ? 'Patient' : parts.join(' ');
   }
 
- factory PatientSummary.fromJson(Map<String, dynamic> json) {
+  factory PatientSummary.fromJson(Map<String, dynamic> json) {
     return PatientSummary(
       id: json['id']?.toString() ?? '',
       memberId: json['member_id']?.toString(),
@@ -174,7 +175,7 @@ class PatientSummary {
 
   Map<String, dynamic> toJson() {
     return {
-       'id': id,
+      'id': id,
       'member_id': memberId,
       'first_name': firstName,
       'middle_name': middleName,

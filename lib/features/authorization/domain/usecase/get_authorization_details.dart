@@ -6,7 +6,13 @@ class GetAuthorizationDetail {
 
   GetAuthorizationDetail(this.repository);
 
-  Future<AuthorizationDetailModel> call(int authorizationId) {
-    return repository.getAuthorizationDetail(authorizationId);
+  Future<AuthorizationDetailModel> call(
+    int authorizationId, {
+    bool forceRefresh = false,
+  }) {
+    return repository.getAuthorizationDetail(
+      authorizationId,
+      forceRefresh: forceRefresh,
+    );
   }
 }

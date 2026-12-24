@@ -1,12 +1,12 @@
 import 'package:oceanic/features/policy/data/models/policy_overview.dart';
-import 'package:oceanic/features/policy/domain/repositories/repository_implementation.dart';
+import 'package:oceanic/features/policy/data/repositories/policy_respository.dart';
 
 class GetBenefitsUseCase {
-  const GetBenefitsUseCase(this._repository);
+  final PolicyRepository repository;
 
-  final PolicyRepository _repository;
+  GetBenefitsUseCase(this.repository);
 
-  Future<PolicyBenefitsModel> call() {
-    return _repository.getBenefits();
+  Future<PolicyBenefitsModel> call({bool forceRefresh = false}) {
+    return repository.getBenefits(forceRefresh: forceRefresh);
   }
 }

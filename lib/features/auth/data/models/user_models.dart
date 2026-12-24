@@ -3,18 +3,17 @@ import 'plan_model.dart';
 class UserModel {
   final String id;
   final String role;
-
-  // Member-only fields
   final String? memberId;
   final String? firstName;
   final String? lastName;
   final String? email;
   final String? phoneNumber;
   final String? profilePicture;
-  final String? profilePictureUrl;
+  final String? verifyUrl;
+  final bool isDoctorUser;
   final PlanModel? plan;
 
-  // Doctor-only fields
+  // Doctor fields
   final String? doctorId;
   final String? fullName;
   final String? specialty;
@@ -28,35 +27,45 @@ class UserModel {
     this.email,
     this.phoneNumber,
     this.profilePicture,
-    this.profilePictureUrl,
+    this.verifyUrl,
+    this.isDoctorUser = false,
     this.plan,
     this.doctorId,
     this.fullName,
     this.specialty,
   });
 
-  bool get isDoctor => role == "doctor";
-  bool get isMember => role == "member";
+  bool get isDoctor => role.toLowerCase() == "doctor" || isDoctorUser;
+  bool get isMember => !isDoctor;
 
   factory UserModel.fromJson(Map<String, dynamic> json) {
+    // Extract plan directly from json['plan']
     final planData = json['plan'];
+    PlanModel? parsedPlan;
+    if (planData is Map) {
+      try {
+        parsedPlan = PlanModel.fromJson(Map<String, dynamic>.from(planData));
+      } catch (_) {}
+    }
 
     return UserModel(
-      id: json['id'].toString(),
-      role: json['role']?.toString() ?? '',
+      id: json['id']?.toString() ?? '',
+      role:
+          json['role']?.toString() ??
+          (json['isDoctor'] == true ? 'doctor' : 'member'),
       memberId: json['memberId']?.toString(),
       firstName: json['firstName']?.toString(),
       lastName: json['lastName']?.toString(),
       email: json['email']?.toString(),
       phoneNumber: json['phoneNumber']?.toString(),
       profilePicture: json['profilePicture']?.toString(),
-      profilePictureUrl: json['profilePictureUrl']?.toString(),
+      verifyUrl:
+          json['verifyUrl']?.toString() ?? json['verify_url']?.toString(),
+      isDoctorUser: json['isDoctor'] == true,
+      plan: parsedPlan,
 
-      plan: planData is Map
-          ? PlanModel.fromJson(Map<String, dynamic>.from(planData))
-          : null,
-
-      doctorId: json['doctorId']?.toString(),
+      // Doctor fields (if present)
+      doctorId: json['doctorId']?.toString() ?? json['doctor_id']?.toString(),
       fullName: json['fullName']?.toString(),
       specialty: json['specialty']?.toString(),
     );
@@ -72,7 +81,8 @@ class UserModel {
       'email': email,
       'phoneNumber': phoneNumber,
       'profilePicture': profilePicture,
-      'profilePictureUrl': profilePictureUrl,
+      'verifyUrl': verifyUrl,
+      'isDoctor': isDoctorUser,
       'plan': plan?.toJson(),
       'doctorId': doctorId,
       'fullName': fullName,
@@ -80,33 +90,29 @@ class UserModel {
     };
   }
 
-  /// Display name regardless of role
-  String get displayName {
-    if (isDoctor) {
-      return fullName ?? '';
+  /// ✅ Constructs the full loadable media URL from the relative profilePicture path
+  String? get fullProfilePictureUrl {
+    if (profilePicture == null || profilePicture!.trim().isEmpty) return null;
+    final clean = profilePicture!.trim();
+
+    if (clean.startsWith('http://') || clean.startsWith('https://')) {
+      return clean;
     }
 
-    return [
+    final path = clean.startsWith('/') ? clean.substring(1) : clean;
+    return 'https://staging.oceanichealth.com/media/$path';
+  }
+
+  String get displayName {
+    if (isDoctor) return fullName ?? 'Doctor';
+    final name = [
       firstName,
       lastName,
-    ].whereType<String>().where((name) => name.isNotEmpty).join(' ');
+    ].whereType<String>().where((n) => n.trim().isNotEmpty).join(' ');
+    return name.isNotEmpty ? name : 'Member';
   }
 
-  /// Convenient access to the enrollee's plan name
-  String get planName => plan?.name ?? 'No plan assigned';
+  String get planName => plan?.name ?? '';
 
-  /// Convenient access to the enrollee's hospital tier
-  String get hospitalTier {
-    final tier = plan?.hospitalTier;
-
-    if (tier == null || tier.trim().isEmpty) {
-      return 'Not specified';
-    }
-
-    return tier;
-  }
-
-  /// Whether the enrollee has an image URL
-  bool get hasProfilePicture =>
-      profilePictureUrl != null && profilePictureUrl!.trim().isNotEmpty;
+  bool get hasProfilePicture => fullProfilePictureUrl != null;
 }

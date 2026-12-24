@@ -16,8 +16,8 @@ class PolicyViewModel extends Notifier<PolicyState> {
       _disposed = true;
     });
 
-    // Start loading after the initial state is available.
-    Future.microtask(loadPolicy);
+    // Start loading from Hive cache (or API if cache is empty)
+    Future.microtask(() => loadPolicy());
 
     return const PolicyState(isLoading: true);
   }
@@ -26,41 +26,37 @@ class PolicyViewModel extends Notifier<PolicyState> {
   // LOAD COMPLETE POLICY OVERVIEW
   // =====================================================
 
-  Future<void> loadPolicy() async {
+  Future<void> loadPolicy({bool forceRefresh = false}) async {
     if (_disposed) return;
 
     final requestId = ++_loadSequence;
+    final hasExistingData = state.overview != null;
 
-    state = state.copyWith(isLoading: true, error: null);
+    // Only show full-screen loader if there is no cached data on screen yet
+    if (!hasExistingData) {
+      state = state.copyWith(isLoading: true, error: null);
+    }
 
     try {
-      final overview = await ref.read(getPolicyOverviewUseCaseProvider).call();
+      final overview = await ref
+          .read(getPolicyOverviewUseCaseProvider)
+          .call(forceRefresh: forceRefresh);
 
-      // Avoid updating a disposed provider or applying
-      // an older response after a newer refresh.
       if (_disposed || requestId != _loadSequence) {
         return;
       }
 
-      // Preserve the old PolicyModel for screens
-      // that still depend on state.policy.
       final legacyPolicy = _buildLegacyPolicy(overview);
 
-      // One API response populates the complete state.
       state = PolicyState(
         isLoading: false,
         error: null,
-
-        // Existing state fields
         policy: legacyPolicy,
         utilization: overview.utilization,
         dependants: overview.dependants,
         card: overview.memberCard,
-
-        // New state fields
         overview: overview,
         benefits: overview.benefits,
-
         isLoadingBenefits: false,
         benefitsError: null,
       );
@@ -69,7 +65,10 @@ class PolicyViewModel extends Notifier<PolicyState> {
         return;
       }
 
-      state = state.copyWith(isLoading: false, error: error.toString());
+      // Keep cached data visible if pull-to-refresh fails while offline
+      if (!hasExistingData) {
+        state = state.copyWith(isLoading: false, error: error.toString());
+      }
     }
   }
 
@@ -77,13 +76,15 @@ class PolicyViewModel extends Notifier<PolicyState> {
   // REFRESH BENEFITS INDEPENDENTLY
   // =====================================================
 
-  Future<void> loadBenefits() async {
+  Future<void> loadBenefits({bool forceRefresh = false}) async {
     if (_disposed) return;
 
     state = state.copyWith(isLoadingBenefits: true, benefitsError: null);
 
     try {
-      final benefits = await ref.read(getBenefitsUseCaseProvider).call();
+      final benefits = await ref
+          .read(getBenefitsUseCaseProvider)
+          .call(forceRefresh: forceRefresh);
 
       if (_disposed) return;
 
@@ -111,8 +112,6 @@ class PolicyViewModel extends Notifier<PolicyState> {
     final plan = overview.plan;
     final policy = overview.policy;
 
-    // Existing PolicyModel requires a joining date.
-    // Do not invent one if the API does not supply it.
     final dateJoined = member.dateJoined;
 
     if (dateJoined == null) {
@@ -126,13 +125,10 @@ class PolicyViewModel extends Notifier<PolicyState> {
       status: member.status,
       policyNumber: policy.policyNumber,
       dateJoined: dateJoined,
-
-      // Fields added to your updated PolicyModel
       planName: plan?.name,
       basePlanName: plan?.basePlanName,
       hospitalTier: plan?.hospitalTier,
       planVariant: plan?.variantType,
-
       corporatePolicyId: policy.corporatePolicyId,
       corporatePolicyActive: policy.corporatePolicyActive,
       startDate: policy.startDate,

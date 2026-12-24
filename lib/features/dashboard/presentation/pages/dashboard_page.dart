@@ -2,16 +2,16 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-
 import 'package:oceanic/features/Telemedicine/data/datasource/call_notification_service.dart';
 import 'package:oceanic/features/Telemedicine/presentation/provider/telemedicine_booking_provider.dart';
-import 'package:oceanic/features/Telemedicine/presentation/view/available_details_screen.dart';
+import 'package:oceanic/features/Telemedicine/presentation/screens/telemedicine_screen.dart';
 import 'package:oceanic/features/Telemedicine/presentation/widgets/consultation_alert_banner.dart';
 import 'package:oceanic/features/auth/data/models/user_models.dart';
 import 'package:oceanic/features/auth/presentations/provider/auth_provider.dart';
+import 'package:oceanic/features/dashboard/presentation/providers/dashboard_provider.dart';
 import 'package:oceanic/features/doctor/presentation/screens/doctor_appointments_screen.dart';
 import 'package:oceanic/features/health_provider/presentation/views/health_provider.dart';
-import 'package:oceanic/features/medical-request/presentation/view/medical_request.dart';
+import 'package:oceanic/features/medical-request/presentation/view/medication_view.dart';
 import 'package:oceanic/features/policy/presentation/view/policy_details.dart';
 import 'package:oceanic/features/wellness/presentation/screens/wellness_screen.dart';
 import 'package:oceanic/main.dart';
@@ -52,23 +52,27 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     },
   ];
 
-  bool _canAccessWellness(String? planName) {
-    final normalized = planName?.trim().toUpperCase() ?? '';
-    if (normalized.isEmpty) return false;
+  // ============================================================
+  // FIXED WELLNESS ACCESS (Matches "CERULEAN (FAMILY OF 6)" & "Cerulean")
+  // ============================================================
 
-    final baseName = normalized.split(RegExp(r'[\s(]')).first;
-
-    switch (baseName) {
-      case 'CERULEAN':
-      case 'ADMIRAL':
-        return true;
-      default:
-        return false;
-    }
+  // 1. Checks if the plan name contains CERULEAN or ADMIRAL
+  bool _canAccessWellness(UserModel? user) {
+    if (user == null || user.plan == null) return false;
+    final name = user.plan!.name.toUpperCase();
+    final baseName = (user.plan!.basePlanName ?? '').toUpperCase();
+    return name.contains('CERULEAN') ||
+        name.contains('ADMIRAL') ||
+        baseName.contains('CERULEAN') ||
+        baseName.contains('ADMIRAL');
   }
 
+  // 2. Resolves the full URL
+  String? _resolveProfilePictureUrl(UserModel? user) {
+    return user?.fullProfilePictureUrl;
+  }
   // ============================================================
-  // INIT
+  // RESOLVE REMOTE IMAGE URL (Handles relative path & full URL)
   // ============================================================
 
   @override
@@ -83,7 +87,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       final user = ref.read(authProvider).user;
       final isDoctor = user?.role.toUpperCase() == 'DOCTOR';
 
-      // Only run enrollee-specific banner timers and appointments if NOT a doctor
       if (!isDoctor) {
         _startBannerTimer();
         ref
@@ -93,30 +96,44 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     });
   }
 
-  // ============================================================
-  // ROLE-BASED TELEMEDICINE SOCKET (DOCTOR & ENROLLEE)
-  // ============================================================
-
-  void _initTelemedicineSocket() {
+  Future<void> _onRefresh() async {
     final user = ref.read(authProvider).user;
+    final isDoctor = user?.role.toUpperCase() == 'DOCTOR';
+
+    if (!isDoctor) {
+      // Refreshes dashboard data from backend & updates Hive
+      await ref.read(dashboardViewModelProvider.notifier).refreshDashboard();
+
+      // Also refreshes telemedicine appointments on pull-to-refresh
+      await ref
+          .read(telemedicineBookingViewModelProvider)
+          .fetchAppointments(isDoctor: false);
+    }
+  }
+
+  Future<void> _initTelemedicineSocket() async {
+    final auth = ref.read(authProvider);
+    final user = auth.user;
+    final token = auth.token;
     if (user == null) return;
 
+    // CHANGE THIS LINE to how your app reads the saved login token.
+
+    if (!mounted) return;
+    if (token == null || token.isEmpty) {
+      debugPrint('❌ Telemedicine: no saved login token');
+      return;
+    }
+
     final isDoctor = user.role.toUpperCase() == 'DOCTOR';
-    final userId = isDoctor
-        ? (user.doctorId?.toString() ?? user.id.toString())
-        : (user.memberId?.toString() ?? user.id.toString());
 
     CallNotificationService.initSocket(
-      baseUrl: 'https://oceanic-mobile-backend-1.onrender.com',
-      userId: userId,
+      baseUrl: 'http://129.151.171.241:5000',
+      token: token,
       role: isDoctor ? 'doctor' : 'member',
       navigatorKey: navigatorKey,
     );
   }
-
-  // ============================================================
-  // BANNER TIMER
-  // ============================================================
 
   void _startBannerTimer() {
     _bannerTimer?.cancel();
@@ -134,57 +151,39 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     });
   }
 
-  // ============================================================
-  // NAVIGATION
-  // ============================================================
-
   void _navigateTo(Widget destination) {
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => destination));
   }
-
-  // ============================================================
-  // DISPOSE
-  // ============================================================
 
   @override
   void dispose() {
     _bannerTimer?.cancel();
     _pageController.dispose();
     _scrollController.dispose();
-
     super.dispose();
   }
 
-  // ============================================================
-  // BUILD
-  // ============================================================
-
   @override
   Widget build(BuildContext context) {
+    ref.listen(authProvider.select((s) => s.user?.id), (previous, next) {
+      if (next != null && next != previous) _initTelemedicineSocket();
+    });
     final authState = ref.watch(authProvider);
     final user = authState.user;
     final isDoctor = user?.role.toUpperCase() == 'DOCTOR';
 
-    // =========================================================================
-    // ROLE GUARD: If logged in as DOCTOR, immediately render the DOCTOR PORTAL
-    // (With Bottom Navigation Bar, Schedule, Patients, Profile & Doctor Drawer)
-    // =========================================================================
+    // Doctor redirection
     if (isDoctor) {
       return const DoctorAppointmentsScreen();
     }
 
-    // =========================================================================
-    // ENROLLEE / MEMBER DASHBOARD FLOW
-    // =========================================================================
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
-
     final bookingVm = ref.watch(telemedicineBookingViewModelProvider);
 
-    final showWellness =
-        user?.role.toLowerCase() == 'member' &&
-        _canAccessWellness(user?.plan?.name);
+    // Any authenticated user reaching this screen is an enrollee
+    final showWellness = _canAccessWellness(user);
 
     final visibleMenuItems = <Map<String, dynamic>>[
       {
@@ -209,7 +208,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         'icon': Icons.video_camera_front_outlined,
         'title': 'Telemedicine',
         'subtitle': 'Consult a doctor online',
-        'route': const AvailableDoctorsScreen(),
+        'route': const TelemedicineHubScreen(),
       },
       {
         'icon': Icons.medication_liquid_outlined,
@@ -235,6 +234,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final rawName = user?.lastName ?? '';
     final displayName = rawName.trim().isEmpty ? 'Member' : rawName.trim();
     final initial = displayName.isNotEmpty ? displayName[0].toUpperCase() : 'M';
+    final photoUrl = _resolveProfilePictureUrl(user);
 
     return Scaffold(
       key: _scaffoldKey,
@@ -244,6 +244,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         bottom: false,
         child: Stack(
           children: [
+            // Background subtle glow circles
             Positioned(
               top: -90.h,
               right: -80.w,
@@ -252,9 +253,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 height: 220.r,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: scheme.primary.withValues(
-                    alpha: isDark ? 0.10 : 0.045,
-                  ),
+                  color: scheme.primary.withValues(alpha: isDark ? 0.12 : 0.05),
                 ),
               ),
             ),
@@ -267,78 +266,96 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: scheme.secondary.withValues(
-                    alpha: isDark ? 0.07 : 0.035,
+                    alpha: isDark ? 0.08 : 0.04,
                   ),
                 ),
               ),
             ),
-            CustomScrollView(
-              controller: _scrollController,
-              physics: const BouncingScrollPhysics(),
-              slivers: [
-                SliverToBoxAdapter(
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 520),
-                      child: Padding(
-                        padding: EdgeInsets.fromLTRB(20.w, 16.h, 20.w, 110.h),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _buildHeader(
-                              scheme: scheme,
-                              isDark: isDark,
-                              displayName: displayName,
-                              initial: initial,
-                              user: user,
-                            ),
-                            SizedBox(height: 18.h),
 
-                            // ==========================================
-                            // 5-MINUTE IMMINENT CONSULTATION ALERT BANNER
-                            // ==========================================
-                            if (bookingVm.appointments.isNotEmpty) ...[
-                              for (final apt in bookingVm.appointments)
-                                ConsultationAlertBanner(
-                                  appointment: apt,
-                                  isDoctor: false,
-                                ),
+            RefreshIndicator(
+              onRefresh: _onRefresh,
+              child: CustomScrollView(
+                controller: _scrollController,
+                physics: const BouncingScrollPhysics(),
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 520),
+                        child: Padding(
+                          padding: EdgeInsets.fromLTRB(18.w, 14.h, 18.w, 110.h),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // 1. Header with Network Image Avatar
+                              _buildHeader(
+                                scheme: scheme,
+                                isDark: isDark,
+                                displayName: displayName,
+                                initial: initial,
+                                photoUrl: photoUrl,
+                              ),
+
+                              SizedBox(height: 16.h),
+
+                              // 2. 5-Minute Consultation Alert Banner
+                              if (bookingVm.appointments.isNotEmpty) ...[
+                                for (final apt in bookingVm.appointments)
+                                  ConsultationAlertBanner(
+                                    appointment: apt,
+                                    isDoctor: false,
+                                  ),
+                              ],
+
+                              // 3. Hero Card
+                              _buildHeroCard(scheme: scheme, isDark: isDark),
+
+                              SizedBox(height: 16.h),
+
+                              // 4. Quick Access Bar
+                              _buildQuickAccess(scheme: scheme, isDark: isDark),
+
+                              SizedBox(height: 26.h),
+
+                              // 5. Health Highlights
+                              _buildSectionTitle(
+                                title: 'Health Highlights',
+                                subtitle:
+                                    'Updates and useful health information',
+                                scheme: scheme,
+                              ),
+
+                              SizedBox(height: 12.h),
+
+                              _buildBannerSlider(
+                                scheme: scheme,
+                                isDark: isDark,
+                              ),
+
+                              SizedBox(height: 26.h),
+
+                              // 6. Services Grid (Displays Wellness Card)
+                              _buildSectionTitle(
+                                title: 'Services',
+                                subtitle: 'Everything you need, in one place',
+                                scheme: scheme,
+                              ),
+
+                              SizedBox(height: 12.h),
+
+                              _buildServicesGrid(
+                                scheme: scheme,
+                                isDark: isDark,
+                                menuItems: visibleMenuItems,
+                              ),
                             ],
-
-                            _buildHeroCard(scheme: scheme, isDark: isDark),
-                            SizedBox(height: 18.h),
-                            _buildQuickAccess(
-                              scheme: scheme,
-                              isDark: isDark,
-                              isDoctor: false,
-                            ),
-                            SizedBox(height: 30.h),
-                            _buildSectionTitle(
-                              title: 'Health Highlights',
-                              subtitle: 'Updates and useful health information',
-                              scheme: scheme,
-                            ),
-                            SizedBox(height: 14.h),
-                            _buildBannerSlider(scheme: scheme, isDark: isDark),
-                            SizedBox(height: 30.h),
-                            _buildSectionTitle(
-                              title: 'Services',
-                              subtitle: 'Everything you need, in one place',
-                              scheme: scheme,
-                            ),
-                            SizedBox(height: 14.h),
-                            _buildServicesGrid(
-                              scheme: scheme,
-                              isDark: isDark,
-                              menuItems: visibleMenuItems,
-                            ),
-                          ],
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ],
         ),
@@ -351,26 +368,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     required bool isDark,
     required String displayName,
     required String initial,
-    required UserModel? user,
+    required String? photoUrl,
   }) {
     return Row(
       children: [
         Material(
           color: Colors.transparent,
           child: InkWell(
-            onTap: () {
-              _scaffoldKey.currentState?.openDrawer();
-            },
+            onTap: () => _scaffoldKey.currentState?.openDrawer(),
             borderRadius: BorderRadius.circular(50.r),
             child: Padding(
-              padding: EdgeInsets.symmetric(vertical: 3.h),
+              padding: EdgeInsets.symmetric(vertical: 2.h),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
-                    width: 46.r,
-                    height: 46.r,
-                    alignment: Alignment.center,
+                    width: 44.r,
+                    height: 44.r,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       gradient: LinearGradient(
@@ -378,22 +392,43 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         end: Alignment.bottomRight,
                         colors: [
                           scheme.primary,
-                          Color.lerp(scheme.primary, scheme.secondary, 0.38)!,
+                          Color.lerp(scheme.primary, scheme.secondary, 0.40)!,
                         ],
                       ),
                     ),
-                    child: user?.profilePicture != null
-                        ? Image.asset(user!.profilePicture!)
-                        : Text(
-                            initial,
-                            style: TextStyle(
-                              color: scheme.onPrimary,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 17.sp,
+                    // ✅ FIXED: Loads remote photo from server, falls back to Initial
+                    child: photoUrl != null
+                        ? ClipRRect(
+                            borderRadius: BorderRadius.circular(50.r),
+                            child: Image.network(
+                              photoUrl,
+                              width: 44.r,
+                              height: 44.r,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => Center(
+                                child: Text(
+                                  initial,
+                                  style: TextStyle(
+                                    color: scheme.onPrimary,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 16.sp,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          )
+                        : Center(
+                            child: Text(
+                              initial,
+                              style: TextStyle(
+                                color: scheme.onPrimary,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 16.sp,
+                              ),
                             ),
                           ),
                   ),
-                  SizedBox(width: 11.w),
+                  SizedBox(width: 10.w),
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -409,13 +444,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       Row(
                         children: [
                           ConstrainedBox(
-                            constraints: BoxConstraints(maxWidth: 150.w),
+                            constraints: BoxConstraints(maxWidth: 140.w),
                             child: Text(
                               displayName,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 18.sp,
+                                fontSize: 17.sp,
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: -0.3,
                                 color: scheme.onSurface,
@@ -425,7 +460,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           SizedBox(width: 3.w),
                           Icon(
                             Icons.keyboard_arrow_down_rounded,
-                            size: 19.r,
+                            size: 18.r,
                             color: scheme.onSurface.withValues(alpha: 0.45),
                           ),
                         ],
@@ -444,14 +479,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           isDark: isDark,
           onTap: () {},
         ),
-        SizedBox(width: 9.w),
+        SizedBox(width: 8.w),
         _buildHeaderButton(
           icon: Icons.menu_rounded,
           scheme: scheme,
           isDark: isDark,
-          onTap: () {
-            _scaffoldKey.currentState?.openDrawer();
-          },
+          onTap: () => _scaffoldKey.currentState?.openDrawer(),
         ),
       ],
     );
@@ -467,25 +500,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(16.r),
+        borderRadius: BorderRadius.circular(15.r),
         child: Container(
-          width: 43.r,
-          height: 43.r,
+          width: 42.r,
+          height: 42.r,
           decoration: BoxDecoration(
             color: scheme.surface,
-            borderRadius: BorderRadius.circular(15.r),
+            borderRadius: BorderRadius.circular(14.r),
             border: Border.all(
-              color: scheme.onSurface.withValues(alpha: isDark ? 0.08 : 0.055),
+              color: scheme.onSurface.withValues(alpha: isDark ? 0.08 : 0.05),
             ),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: isDark ? 0.08 : 0.035),
-                blurRadius: 12.r,
-                offset: Offset(0, 4.h),
+                blurRadius: 10.r,
+                offset: Offset(0, 3.h),
               ),
             ],
           ),
-          child: Icon(icon, size: 21.r, color: scheme.onSurface),
+          child: Icon(icon, size: 20.r, color: scheme.onSurface),
         ),
       ),
     );
@@ -495,14 +528,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final secondGradientColor = Color.lerp(
       scheme.primary,
       scheme.secondary,
-      isDark ? 0.20 : 0.28,
+      isDark ? 0.22 : 0.28,
     )!;
 
     return Container(
       width: double.infinity,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(27.r),
+        borderRadius: BorderRadius.circular(24.r),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -510,20 +543,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         ),
         boxShadow: [
           BoxShadow(
-            color: scheme.primary.withValues(alpha: isDark ? 0.17 : 0.22),
-            blurRadius: 28.r,
-            offset: Offset(0, 10.h),
+            color: scheme.primary.withValues(alpha: isDark ? 0.18 : 0.24),
+            blurRadius: 24.r,
+            offset: Offset(0, 8.h),
           ),
         ],
       ),
       child: Stack(
         children: [
           Positioned(
-            top: -55.r,
-            right: -40.r,
+            top: -50.r,
+            right: -35.r,
             child: Container(
-              width: 160.r,
-              height: 160.r,
+              width: 150.r,
+              height: 150.r,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: Colors.white.withValues(alpha: 0.07),
@@ -531,16 +564,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
           ),
           Positioned(
-            right: 22.w,
-            bottom: -28.h,
+            right: 20.w,
+            bottom: -24.h,
             child: Icon(
               Icons.health_and_safety_rounded,
-              size: 120.r,
+              size: 110.r,
               color: Colors.white.withValues(alpha: 0.07),
             ),
           ),
           Padding(
-            padding: EdgeInsets.all(21.r),
+            padding: EdgeInsets.all(19.r),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -548,8 +581,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   children: [
                     Container(
                       padding: EdgeInsets.symmetric(
-                        horizontal: 11.w,
-                        vertical: 7.h,
+                        horizontal: 10.w,
+                        vertical: 6.h,
                       ),
                       decoration: BoxDecoration(
                         color: Colors.white.withValues(alpha: 0.14),
@@ -563,14 +596,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         children: [
                           Icon(
                             Icons.favorite_rounded,
-                            size: 14.r,
+                            size: 13.r,
                             color: Colors.white,
                           ),
                           SizedBox(width: 5.w),
                           Text(
                             'Oceanic Health',
                             style: TextStyle(
-                              fontSize: 11.sp,
+                              fontSize: 10.5.sp,
                               fontWeight: FontWeight.w600,
                               color: Colors.white,
                             ),
@@ -580,59 +613,56 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ),
                     const Spacer(),
                     Container(
-                      width: 39.r,
-                      height: 39.r,
+                      width: 36.r,
+                      height: 36.r,
                       decoration: BoxDecoration(
                         color: Colors.white.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(13.r),
+                        borderRadius: BorderRadius.circular(12.r),
                       ),
                       child: Icon(
                         Icons.health_and_safety_outlined,
-                        size: 20.r,
+                        size: 19.r,
                         color: Colors.white,
                       ),
                     ),
                   ],
                 ),
-                SizedBox(height: 21.h),
+                SizedBox(height: 18.h),
                 Text(
                   'Your health,\none place.',
                   style: TextStyle(
-                    fontSize: 25.sp,
+                    fontSize: 23.sp,
                     height: 1.12,
-                    letterSpacing: -0.5,
+                    letterSpacing: -0.4,
                     fontWeight: FontWeight.w800,
                     color: Colors.white,
                   ),
                 ),
-                SizedBox(height: 9.h),
+                SizedBox(height: 7.h),
                 ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: 255.w),
+                  constraints: BoxConstraints(maxWidth: 240.w),
                   child: Text(
                     'Access your plan, medical records, providers and virtual care whenever you need them.',
                     style: TextStyle(
-                      fontSize: 12.2.sp,
-                      height: 1.45,
+                      fontSize: 11.8.sp,
+                      height: 1.4,
                       fontWeight: FontWeight.w400,
-                      color: Colors.white.withValues(alpha: 0.84),
+                      color: Colors.white.withValues(alpha: 0.85),
                     ),
                   ),
                 ),
-                SizedBox(height: 20.h),
+                SizedBox(height: 18.h),
                 SizedBox(
-                  height: 43.h,
+                  height: 40.h,
                   child: ElevatedButton(
-                    onPressed: () {
-                      _navigateTo(const PolicyDetailsScreen());
-                    },
+                    onPressed: () => _navigateTo(const PolicyDetailsScreen()),
                     style: ElevatedButton.styleFrom(
                       elevation: 0,
-                      shadowColor: Colors.transparent,
                       backgroundColor: Colors.white,
                       foregroundColor: scheme.primary,
                       padding: EdgeInsets.symmetric(horizontal: 16.w),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14.r),
+                        borderRadius: BorderRadius.circular(12.r),
                       ),
                     ),
                     child: Row(
@@ -641,12 +671,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         Text(
                           'View my policy',
                           style: TextStyle(
-                            fontSize: 12.5.sp,
+                            fontSize: 12.sp,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        SizedBox(width: 7.w),
-                        Icon(Icons.arrow_forward_rounded, size: 17.r),
+                        SizedBox(width: 6.w),
+                        Icon(Icons.arrow_forward_rounded, size: 16.r),
                       ],
                     ),
                   ),
@@ -662,22 +692,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget _buildQuickAccess({
     required ColorScheme scheme,
     required bool isDark,
-    required bool isDoctor,
   }) {
     return Container(
       width: double.infinity,
-      padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 15.h),
+      padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 13.h),
       decoration: BoxDecoration(
         color: scheme.surface,
-        borderRadius: BorderRadius.circular(23.r),
+        borderRadius: BorderRadius.circular(20.r),
         border: Border.all(
           color: scheme.onSurface.withValues(alpha: isDark ? 0.08 : 0.05),
         ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: isDark ? 0.08 : 0.035),
-            blurRadius: 18.r,
-            offset: Offset(0, 6.h),
+            blurRadius: 16.r,
+            offset: Offset(0, 5.h),
           ),
         ],
       ),
@@ -688,9 +717,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               icon: Icons.video_camera_front_outlined,
               label: 'Telemedicine',
               color: scheme.primary,
-              onTap: () {
-                _navigateTo(const AvailableDoctorsScreen());
-              },
+              onTap: () => _navigateTo(const TelemedicineHubScreen()),
             ),
           ),
           _buildVerticalDivider(scheme),
@@ -699,9 +726,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               icon: Icons.local_hospital_outlined,
               label: 'Provider',
               color: scheme.secondary,
-              onTap: () {
-                _navigateTo(const HealthProvider());
-              },
+              onTap: () => _navigateTo(const HealthProvider()),
             ),
           ),
           _buildVerticalDivider(scheme),
@@ -710,9 +735,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               icon: Icons.folder_shared_outlined,
               label: 'Records',
               color: scheme.tertiary,
-              onTap: () {
-                _navigateTo(const HealthRecord());
-              },
+              onTap: () => _navigateTo(const HealthRecord()),
             ),
           ),
         ],
@@ -730,28 +753,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(18.r),
+        borderRadius: BorderRadius.circular(16.r),
         child: Padding(
-          padding: EdgeInsets.symmetric(vertical: 3.h),
+          padding: EdgeInsets.symmetric(vertical: 2.h),
           child: Column(
             children: [
               Container(
-                width: 43.r,
-                height: 43.r,
+                width: 40.r,
+                height: 40.r,
                 decoration: BoxDecoration(
                   color: color.withValues(alpha: 0.11),
-                  borderRadius: BorderRadius.circular(14.r),
+                  borderRadius: BorderRadius.circular(13.r),
                 ),
-                child: Icon(icon, size: 21.r, color: color),
+                child: Icon(icon, size: 20.r, color: color),
               ),
-              SizedBox(height: 8.h),
+              SizedBox(height: 7.h),
               Text(
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  fontSize: 10.7.sp,
+                  fontSize: 10.5.sp,
                   fontWeight: FontWeight.w600,
                   color: Theme.of(context).colorScheme.onSurface,
                 ),
@@ -765,9 +788,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   Widget _buildVerticalDivider(ColorScheme scheme) {
     return Container(
-      height: 55.h,
+      height: 48.h,
       width: 1.w,
-      margin: EdgeInsets.symmetric(horizontal: 3.w),
+      margin: EdgeInsets.symmetric(horizontal: 2.w),
       color: scheme.onSurface.withValues(alpha: 0.07),
     );
   }
@@ -783,18 +806,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         Text(
           title,
           style: TextStyle(
-            fontSize: 18.sp,
+            fontSize: 17.sp,
             height: 1.15,
-            letterSpacing: -0.25,
+            letterSpacing: -0.2,
             fontWeight: FontWeight.w800,
             color: scheme.onSurface,
           ),
         ),
-        SizedBox(height: 4.h),
+        SizedBox(height: 3.h),
         Text(
           subtitle,
           style: TextStyle(
-            fontSize: 11.8.sp,
+            fontSize: 11.5.sp,
             height: 1.35,
             fontWeight: FontWeight.w400,
             color: scheme.onSurface.withValues(alpha: 0.52),
@@ -811,18 +834,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return Column(
       children: [
         SizedBox(
-          height: 160.h,
+          height: 150.h,
           child: PageView.builder(
             controller: _pageController,
             itemCount: _banners.length,
-            onPageChanged: (index) {
-              setState(() {
-                _currentBanner = index;
-              });
-            },
+            onPageChanged: (index) => setState(() => _currentBanner = index),
             itemBuilder: (context, index) {
               return Padding(
-                padding: EdgeInsets.only(right: 10.w),
+                padding: EdgeInsets.only(right: 8.w),
                 child: _buildBannerCard(
                   banner: _banners[index],
                   isDark: isDark,
@@ -831,18 +850,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             },
           ),
         ),
-        SizedBox(height: 11.h),
+        SizedBox(height: 9.h),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: List.generate(_banners.length, (index) {
             final selected = _currentBanner == index;
-
             return AnimatedContainer(
-              duration: const Duration(milliseconds: 280),
+              duration: const Duration(milliseconds: 250),
               curve: Curves.easeOut,
-              margin: EdgeInsets.symmetric(horizontal: 3.w),
-              width: selected ? 20.w : 6.r,
-              height: 6.r,
+              margin: EdgeInsets.symmetric(horizontal: 2.5.w),
+              width: selected ? 18.w : 5.5.r,
+              height: 5.5.r,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(20.r),
                 color: selected
@@ -864,12 +882,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       width: double.infinity,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(23.r),
+        borderRadius: BorderRadius.circular(20.r),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: isDark ? 0.13 : 0.07),
-            blurRadius: 18.r,
-            offset: Offset(0, 7.h),
+            blurRadius: 16.r,
+            offset: Offset(0, 6.h),
           ),
         ],
       ),
@@ -892,7 +910,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
           ),
           Padding(
-            padding: EdgeInsets.all(17.r),
+            padding: EdgeInsets.all(15.r),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.end,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -902,25 +920,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 16.sp,
+                    fontSize: 15.sp,
                     height: 1.2,
-                    letterSpacing: -0.2,
                     fontWeight: FontWeight.w800,
                     color: Colors.white,
                   ),
                 ),
-                SizedBox(height: 5.h),
+                SizedBox(height: 4.h),
                 ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: 260.w),
+                  constraints: BoxConstraints(maxWidth: 240.w),
                   child: Text(
                     banner['subtitle']!,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 11.3.sp,
-                      height: 1.4,
+                      fontSize: 11.sp,
+                      height: 1.35,
                       fontWeight: FontWeight.w400,
-                      color: Colors.white.withValues(alpha: 0.84),
+                      color: Colors.white.withValues(alpha: 0.85),
                     ),
                   ),
                 ),
@@ -943,9 +960,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       itemCount: menuItems.length,
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 2,
-        crossAxisSpacing: 13.w,
-        mainAxisSpacing: 13.h,
-        childAspectRatio: 1.08,
+        crossAxisSpacing: 12.w,
+        mainAxisSpacing: 12.h,
+        childAspectRatio: 1.04,
       ),
       itemBuilder: (context, index) {
         return _buildServiceCard(
@@ -970,23 +987,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.circular(22.r),
-        onTap: () {
-          _navigateTo(destination);
-        },
+        borderRadius: BorderRadius.circular(20.r),
+        onTap: () => _navigateTo(destination),
         child: Ink(
-          padding: EdgeInsets.all(15.r),
+          padding: EdgeInsets.all(13.r),
           decoration: BoxDecoration(
             color: scheme.surface,
-            borderRadius: BorderRadius.circular(22.r),
+            borderRadius: BorderRadius.circular(20.r),
             border: Border.all(
               color: scheme.onSurface.withValues(alpha: isDark ? 0.08 : 0.05),
             ),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: isDark ? 0.08 : 0.035),
-                blurRadius: 16.r,
-                offset: Offset(0, 6.h),
+                blurRadius: 14.r,
+                offset: Offset(0, 5.h),
               ),
             ],
           ),
@@ -997,28 +1012,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Container(
-                    width: 45.r,
-                    height: 45.r,
+                    width: 42.r,
+                    height: 42.r,
                     decoration: BoxDecoration(
                       color: color.withValues(alpha: 0.11),
-                      borderRadius: BorderRadius.circular(15.r),
+                      borderRadius: BorderRadius.circular(13.r),
                     ),
                     child: Icon(
                       item['icon'] as IconData,
-                      size: 22.r,
+                      size: 20.r,
                       color: color,
                     ),
                   ),
                   Container(
-                    width: 29.r,
-                    height: 29.r,
+                    width: 27.r,
+                    height: 27.r,
                     decoration: BoxDecoration(
                       color: scheme.onSurface.withValues(alpha: 0.045),
                       shape: BoxShape.circle,
                     ),
                     child: Icon(
                       Icons.arrow_forward_rounded,
-                      size: 16.r,
+                      size: 15.r,
                       color: scheme.onSurface.withValues(alpha: 0.40),
                     ),
                   ),
@@ -1027,24 +1042,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               const Spacer(),
               Text(
                 item['title'] as String,
-                maxLines: 2,
+                maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 14.sp,
-                  height: 1.22,
+                  fontSize: 13.5.sp,
+                  height: 1.2,
                   fontWeight: FontWeight.w700,
                   letterSpacing: -0.1,
                   color: scheme.onSurface,
                 ),
               ),
-              SizedBox(height: 5.h),
+              SizedBox(height: 3.h),
               Text(
                 item['subtitle'] as String,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 10.8.sp,
-                  height: 1.35,
+                  fontSize: 10.5.sp,
+                  height: 1.3,
                   fontWeight: FontWeight.w400,
                   color: scheme.onSurface.withValues(alpha: 0.52),
                 ),

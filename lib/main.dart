@@ -10,6 +10,7 @@ import 'package:oceanic/core/services/notification_service.dart';
 import 'package:oceanic/presentation/features/home/view/splash_screen.dart';
 
 import 'firebase_options.dart';
+import 'core/cache/hive_cache_service.dart';
 
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
@@ -31,6 +32,7 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+await HiveCacheService.instance.init();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   final firebaseApp = Firebase.app();
 
