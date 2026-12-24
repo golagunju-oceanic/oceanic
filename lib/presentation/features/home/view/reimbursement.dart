@@ -1,44 +1,58 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:oceanic/data/models/states.dart';
+import 'package:oceanic/features/reimbursement/Presentation/provider/reimbursement_provider.dart';
 import 'package:oceanic/presentation/widgets/drawer.dart';
 import 'package:oceanic/presentation/widgets/feedbsck_modal.dart';
 import 'package:oceanic/presentation/widgets/floating_app_bar.dart';
+import 'package:oceanic/features/reimbursement/Presentation/state/reimbursement_state.dart';
+import 'package:oceanic/features/reimbursement/data/models/submit_reimbursement_request.dart';
 
-class ReimbursementScreen extends StatefulWidget {
+class ReimbursementScreen extends ConsumerStatefulWidget {
   const ReimbursementScreen({super.key});
 
   @override
-  State<ReimbursementScreen> createState() => _ReimbursementScreenState();
+  ConsumerState<ReimbursementScreen> createState() =>
+      _ReimbursementScreenState();
 }
 
-class _Step {
-  static const confirm = 0;
-  static const paCode = 1;
-  static const providerClaim = 2;
-  // static const documents = 3;
-  static const summary = 4;
-}
+class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
+  final _codeFormKey = GlobalKey<FormState>();
+  final _claimFormKey = GlobalKey<FormState>();
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  final ScrollController _scrollController = ScrollController();
+  final PageController _pageController = PageController();
 
-class _ReimbursementScreenState extends State<ReimbursementScreen> {
-  final _paFormKey = GlobalKey<FormState>();
-  final _providerFormKey = GlobalKey<FormState>();
-
+  final _reimbursementCodeController = TextEditingController();
+  final _accountNumberController = TextEditingController();
+  final _bankNameController = TextEditingController();
+  final _accountNameController = TextEditingController();
   final _providerNameController = TextEditingController();
   final _claimAmountController = TextEditingController();
-  final _reimbursementCodeController = TextEditingController();
-  final _paCodeController = TextEditingController();
-  final _callCenterAgentController = TextEditingController();
   final _commentController = TextEditingController();
+
+  int _currentStep =
+      0; // 0: Notice/Intro, 1: Code + Bank Details, 2: Claim Details, 3: Document, 4: Review
 
   String? _selectedClaimType;
   String? _selectedState;
   String? _selectedCity;
   DateTime? _incurredDate;
 
-  final List<String> _uploadedFiles = [];
-  final int _maxFiles = 5;
+  final States _statesModel = States();
 
-  int _currentStep = _Step.confirm;
-  final PageController _pageController = PageController();
+  List<String> get _nigerianStates =>
+      _statesModel.states.map((s) => s['name'] as String).toList();
+
+  List<String> _citiesFor(String? stateName) {
+    if (stateName == null) return [];
+    final stateData = _statesModel.states.firstWhere(
+      (s) => s['name'] == stateName,
+      orElse: () => {'cities': <String>[]},
+    );
+    return List<String>.from(stateData['cities'] as List);
+  }
 
   final List<String> _claimTypes = [
     'Outpatient',
@@ -48,39 +62,23 @@ class _ReimbursementScreenState extends State<ReimbursementScreen> {
     'Maternity',
   ];
 
-  final List<String> _states = [
-    'Lagos',
-    'Abuja',
-    'Rivers',
-    'Kano',
-    'Oyo',
-    'Kaduna',
-  ];
-
-  final List<String> _cities = [
-    'Ikeja',
-    'Lekki',
-    'Victoria Island',
-    'Surulere',
-    'Yaba',
-  ];
+  // Single document, matches SubmitReimbursementRequest.documentPath
+  String? _documentPath;
+  String? _documentFileName;
 
   @override
   void dispose() {
+    _reimbursementCodeController.dispose();
+    _accountNumberController.dispose();
+    _bankNameController.dispose();
+    _accountNameController.dispose();
     _providerNameController.dispose();
     _claimAmountController.dispose();
-    _reimbursementCodeController.dispose();
-    _paCodeController.dispose();
-    _callCenterAgentController.dispose();
     _commentController.dispose();
     _pageController.dispose();
     _scrollController.dispose();
     super.dispose();
   }
-
-  // ---------------------------------------------------------------------
-  // Navigation
-  // ---------------------------------------------------------------------
 
   void _goToPage(int step) {
     setState(() => _currentStep = step);
@@ -92,31 +90,24 @@ class _ReimbursementScreenState extends State<ReimbursementScreen> {
   }
 
   void _next() {
-    // Validate the current step before advancing.
-    if (_currentStep == _Step.paCode) {
-      if (!_paFormKey.currentState!.validate()) return;
-    } else if (_currentStep == _Step.providerClaim) {
-      if (!_providerFormKey.currentState!.validate()) return;
+    if (_currentStep == 1) {
+      if (!_codeFormKey.currentState!.validate()) return;
+    } else if (_currentStep == 2) {
+      if (!_claimFormKey.currentState!.validate()) return;
     }
-    if (_currentStep < _Step.summary) {
+
+    if (_currentStep < 4) {
       _goToPage(_currentStep + 1);
     }
   }
 
   void _back() {
-    if (_currentStep == _Step.paCode) {
-      // Leaving the flow entirely from the first real step.
+    if (_currentStep == 0) {
       Navigator.of(context).maybePop();
-      return;
-    }
-    if (_currentStep > _Step.confirm) {
+    } else {
       _goToPage(_currentStep - 1);
     }
   }
-
-  // ---------------------------------------------------------------------
-  // Actions
-  // ---------------------------------------------------------------------
 
   Future<void> _selectDate(
     BuildContext context,
@@ -141,22 +132,40 @@ class _ReimbursementScreenState extends State<ReimbursementScreen> {
     }
   }
 
-  void _simulateFileUpload() {
-    if (_uploadedFiles.length < _maxFiles) {
-      setState(() {
-        _uploadedFiles.add('receipt_0${_uploadedFiles.length + 1}.pdf');
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('File attached successfully'),
-          duration: Duration(seconds: 1),
-        ),
-      );
-    }
+  void _showLocalError(String message) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  void _removeFile(int index) {
-    setState(() => _uploadedFiles.removeAt(index));
+  Future<void> _pickDocument() async {
+    final file = await FilePicker.pickFile(
+      type: FileType.custom,
+      allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
+    );
+
+    if (file == null || !mounted) {
+      return;
+    }
+
+    if (file.path == null) {
+      _showLocalError('Unable to access the selected file.');
+      return;
+    }
+
+    setState(() {
+      _documentPath = file.path;
+      _documentFileName = file.name;
+    });
+  }
+
+  void _removeDocument() {
+    setState(() {
+      _documentPath = null;
+      _documentFileName = null;
+    });
   }
 
   Future<void> _confirmAndSubmit() async {
@@ -164,19 +173,23 @@ class _ReimbursementScreenState extends State<ReimbursementScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Submit reimbursement request?'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('Submit Reimbursement?'),
         content: const Text(
-          'Once submitted, you cannot edit this claim. Confirm the details are correct.',
+          'Once submitted, this claim cannot be edited. Please confirm your details are accurate.',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Review again'),
+            child: const Text('Review Again'),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: scheme.primary,
               foregroundColor: scheme.onPrimary,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
             ),
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text('Confirm & Submit'),
@@ -191,53 +204,145 @@ class _ReimbursementScreenState extends State<ReimbursementScreen> {
   }
 
   void _submit() {
-    final scheme = Theme.of(context).colorScheme;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: const Text('Reimbursement submitted successfully'),
-        backgroundColor: scheme.primary,
-      ),
+    if (_documentPath == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Attach a receipt or prescription first')),
+      );
+      return;
+    }
+
+    if (_incurredDate == null) {
+      _showLocalError('Please select the claim incurred date.');
+      return;
+    }
+
+    final amount = double.tryParse(_claimAmountController.text.trim());
+
+    if (amount == null || amount <= 0) {
+      _showLocalError('Please enter a valid claim amount.');
+      return;
+    }
+
+    // API requires yyyy-MM-dd.
+    // Example: 2026-10-02
+    final serviceDate = _formatDateForApi(_incurredDate!);
+
+    final request = SubmitReimbursementRequest(
+      reimbursementCode: _reimbursementCodeController.text.trim(),
+
+      amount: amount,
+
+      accountNumber: _accountNumberController.text.trim(),
+
+      bankName: _bankNameController.text.trim(),
+
+      accountName: _accountNameController.text.trim(),
+
+      enrolleeNotes: _commentController.text.trim().isEmpty
+          ? null
+          : _commentController.text.trim(),
+
+      documentPath: _documentPath!,
+
+      items: [
+        ReimbursementItemRequest(
+          // IMPORTANT:
+          // API item_type is "service", not
+          // Outpatient/Inpatient/etc.
+          itemType: 'service',
+
+          // IMPORTANT:
+          // yyyy-MM-dd
+          serviceDate: serviceDate,
+
+          // For now, keep this human-readable.
+          description: _selectedClaimType ?? 'Consultation',
+
+          quantity: 1,
+
+          unitPrice: amount,
+
+          // TEMPORARY FOR TESTING:
+          // This is the exact service ID that worked
+          // in your Postman test.
+          service: 12,
+        ),
+      ],
     );
-    showHmoFeedbackModal(context);
+
+    debugPrint('=========== UI REQUEST ===========');
+    debugPrint('code: ${request.reimbursementCode}');
+    debugPrint('claim type displayed: $_selectedClaimType');
+    debugPrint('service date sent: $serviceDate');
+    debugPrint('service id sent: 12');
+    debugPrint('==================================');
+
+    ref
+        .read(reimbursementViewModelProvider.notifier)
+        .submitReimbursement(request);
   }
 
-  final ScrollController _scrollController = ScrollController();
+  String _formatDateForApi(DateTime date) {
+    final year = date.year.toString().padLeft(4, '0');
+    final month = date.month.toString().padLeft(2, '0');
+    final day = date.day.toString().padLeft(2, '0');
+
+    return '$year-$month-$day';
+  }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
 
+    ref.listen<ReimbursementState>(reimbursementViewModelProvider, (
+      previous,
+      next,
+    ) {
+      if (next.isSuccess && previous?.isSuccess != true) {
+        showHmoFeedbackModal(context);
+      }
+      if (next.errorMessage != null &&
+          next.errorMessage != previous?.errorMessage) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(next.errorMessage!),
+            backgroundColor: scheme.error,
+          ),
+        );
+      }
+    });
+
     return Scaffold(
+      key: _scaffoldKey,
       drawer: const CustomDrawer(),
       backgroundColor: scheme.surface,
       body: SafeArea(
         child: Stack(
           children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 70),
-              child: Column(
-                children: [
-                  if (_currentStep != _Step.confirm) _buildProgressBar(scheme),
-                  Expanded(
-                    child: PageView(
-                      controller: _pageController,
-                      physics: const NeverScrollableScrollPhysics(),
-                      children: [
-                        _buildConfirmStep(scheme),
-                        _buildPaCodeStep(scheme),
-                        _buildProviderClaimStep(scheme),
-                        _buildDocumentsStep(scheme),
-                        _buildSummaryStep(scheme),
-                      ],
-                    ),
+            Column(
+              children: [
+                const SizedBox(height: 84),
+                if (_currentStep > 0) _buildProgressBar(scheme),
+                Expanded(
+                  child: PageView(
+                    controller: _pageController,
+                    physics: const NeverScrollableScrollPhysics(),
+                    children: [
+                      _buildNoticeStep(scheme),
+                      _buildCodeAndBankStep(scheme),
+                      _buildClaimDetailsStep(scheme),
+                      _buildDocumentStep(scheme),
+                      _buildSummaryStep(scheme),
+                    ],
                   ),
-                  if (_currentStep != _Step.confirm) _buildBottomNav(scheme),
-                ],
-              ),
+                ),
+                _buildBottomNav(scheme),
+              ],
             ),
             FloatingAppBar(
               scrollController: _scrollController,
-              username: 'User',
+              text: 'Request Reimbursement',
+              onMenuTap: () => _scaffoldKey.currentState?.openDrawer(),
             ),
           ],
         ),
@@ -245,65 +350,85 @@ class _ReimbursementScreenState extends State<ReimbursementScreen> {
     );
   }
 
-  Widget _buildConfirmStep(ColorScheme scheme) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+  // --- STEP 0: NOTICE (unchanged) ---
+  Widget _buildNoticeStep(ColorScheme scheme) {
+    return SingleChildScrollView(
+      controller: _scrollController,
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.receipt_long_outlined, size: 64, color: scheme.primary),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: scheme.primary.withValues(alpha: 0.1),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              Icons.support_agent_rounded,
+              size: 56,
+              color: scheme.primary,
+            ),
+          ),
           const SizedBox(height: 20),
           Text(
-            'Request a reimbursement?',
+            'Important Requirement',
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: 20,
+              fontSize: 22,
               fontWeight: FontWeight.bold,
               color: scheme.onSurface,
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           Text(
-            'You will need your PA code, provider details, and receipts for this claim.',
+            'Please ensure you have your reimbursement code before filling out this form.',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 14,
-              color: scheme.onSurface.withValues(alpha: 0.6),
+              height: 1.5,
+              color: scheme.onSurface.withValues(alpha: 0.7),
             ),
           ),
-          const SizedBox(height: 32),
-          SizedBox(
-            width: double.infinity,
-            height: 52,
-            child: ElevatedButton(
-              onPressed: () => _goToPage(_Step.paCode),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: scheme.primary,
-                foregroundColor: scheme.onPrimary,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                elevation: 0,
-              ),
-              child: const Text(
-                'Yes, Start Request',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          const SizedBox(height: 24),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'What you\'ll need for this claim:',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+                color: scheme.onSurface,
               ),
             ),
           ),
           const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            height: 52,
-            child: OutlinedButton(
-              onPressed: () => Navigator.of(context).maybePop(),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: scheme.onSurface.withValues(alpha: 0.7),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
+          _buildChecklistItem('Reimbursement Code', scheme),
+          _buildChecklistItem('Bank Account Details', scheme),
+          _buildChecklistItem(
+            'Healthcare Provider Name & Claim Amount',
+            scheme,
+          ),
+          _buildChecklistItem('One Receipt or Prescription (Max 5MB)', scheme),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildChecklistItem(String text, ColorScheme scheme) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        children: [
+          Icon(Icons.check_circle_rounded, color: scheme.primary, size: 18),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                fontSize: 13,
+                color: scheme.onSurface.withValues(alpha: 0.75),
               ),
-              child: const Text('Not Now'),
             ),
           ),
         ],
@@ -311,52 +436,64 @@ class _ReimbursementScreenState extends State<ReimbursementScreen> {
     );
   }
 
-  Widget _buildPaCodeStep(ColorScheme scheme) {
+  // --- STEP 1: REIMBURSEMENT CODE + BANK DETAILS ---
+  Widget _buildCodeAndBankStep(ColorScheme scheme) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      controller: _scrollController,
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       child: Form(
-        key: _paFormKey,
+        key: _codeFormKey,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _buildSectionHeader(
-              'Pre-Authorization & Codes',
-              Icons.vpn_key_outlined,
+              'Reimbursement Code & Bank Details',
+              Icons.verified_user_outlined,
               scheme,
             ),
             _buildCardContainer(
               scheme,
               children: [
-                _buildLabel('Pre-Authorization (PA) Code', scheme),
-                _buildTextField(
-                  scheme: scheme,
-                  controller: _paCodeController,
-                  hint: 'Enter PA Code',
-                  prefixIcon: Icons.verified_user_outlined,
-                  validator: (v) =>
-                      (v == null || v.isEmpty) ? 'Enter PA code' : null,
-                ),
-                const SizedBox(height: 16),
-                _buildLabel('Issued By (Call Center Representative)', scheme),
-                _buildTextField(
-                  scheme: scheme,
-                  controller: _callCenterAgentController,
-                  hint: 'Who issued this PA code?',
-                  prefixIcon: Icons.support_agent_outlined,
-                  validator: (v) => (v == null || v.isEmpty)
-                      ? 'Enter representative name'
-                      : null,
-                ),
-                const SizedBox(height: 16),
                 _buildLabel('Reimbursement Code', scheme),
                 _buildTextField(
                   scheme: scheme,
                   controller: _reimbursementCodeController,
-                  hint: 'Enter Reimbursement Code',
-                  prefixIcon: Icons.qr_code_scanner_outlined,
+                  hint: 'e.g. PA-993821',
+                  prefixIcon: Icons.key_outlined,
                   validator: (v) => (v == null || v.isEmpty)
                       ? 'Enter reimbursement code'
                       : null,
+                ),
+                const SizedBox(height: 16),
+                _buildLabel('Account Number', scheme),
+                _buildTextField(
+                  scheme: scheme,
+                  controller: _accountNumberController,
+                  hint: 'Enter account number',
+                  prefixIcon: Icons.numbers_outlined,
+                  keyboardType: TextInputType.number,
+                  validator: (v) =>
+                      (v == null || v.isEmpty) ? 'Enter account number' : null,
+                ),
+                const SizedBox(height: 16),
+                _buildLabel('Bank Name', scheme),
+                _buildTextField(
+                  scheme: scheme,
+                  controller: _bankNameController,
+                  hint: 'Enter bank name',
+                  prefixIcon: Icons.account_balance_outlined,
+                  validator: (v) =>
+                      (v == null || v.isEmpty) ? 'Enter bank name' : null,
+                ),
+                const SizedBox(height: 16),
+                _buildLabel('Account Name', scheme),
+                _buildTextField(
+                  scheme: scheme,
+                  controller: _accountNameController,
+                  hint: 'Enter account name',
+                  prefixIcon: Icons.person_outline,
+                  validator: (v) =>
+                      (v == null || v.isEmpty) ? 'Enter account name' : null,
                 ),
               ],
             ),
@@ -366,16 +503,18 @@ class _ReimbursementScreenState extends State<ReimbursementScreen> {
     );
   }
 
-  Widget _buildProviderClaimStep(ColorScheme scheme) {
+  // --- STEP 2: CLAIM DETAILS ---
+  Widget _buildClaimDetailsStep(ColorScheme scheme) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      controller: _scrollController,
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       child: Form(
-        key: _providerFormKey,
+        key: _claimFormKey,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _buildSectionHeader(
-              'Provider & Claim Details',
+              'Claim Details',
               Icons.local_hospital_outlined,
               scheme,
             ),
@@ -400,7 +539,7 @@ class _ReimbursementScreenState extends State<ReimbursementScreen> {
                   scheme: scheme,
                   hint: 'Select State',
                   value: _selectedState,
-                  items: _states,
+                  items: _nigerianStates,
                   onChanged: (v) => setState(() {
                     _selectedState = v;
                     _selectedCity = null;
@@ -415,17 +554,17 @@ class _ReimbursementScreenState extends State<ReimbursementScreen> {
                 _buildTextField(
                   scheme: scheme,
                   controller: _providerNameController,
-                  hint: 'Enter hospital or provider name',
+                  hint: 'Enter hospital or clinic name',
                   prefixIcon: Icons.apartment_outlined,
                   validator: (v) =>
                       (v == null || v.isEmpty) ? 'Enter provider name' : null,
                 ),
                 const SizedBox(height: 16),
-                _buildLabel('Claimed Amount', scheme),
+                _buildLabel('Claimed Amount (₦)', scheme),
                 _buildTextField(
                   scheme: scheme,
                   controller: _claimAmountController,
-                  hint: 'Enter Claim Amount (₦)',
+                  hint: '0.00',
                   prefixIcon: Icons.payments_outlined,
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
@@ -441,46 +580,33 @@ class _ReimbursementScreenState extends State<ReimbursementScreen> {
     );
   }
 
-  Widget _buildDocumentsStep(ColorScheme scheme) {
+  // --- STEP 3: DOCUMENT (single file, matches API) ---
+  Widget _buildDocumentStep(ColorScheme scheme) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      controller: _scrollController,
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildSectionHeader(
-            'Supporting Documents & Notes',
+            'Supporting Document & Notes',
             Icons.description_outlined,
             scheme,
           ),
           _buildCardContainer(
             scheme,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  _buildLabel('Upload Receipts / Prescription', scheme),
-                  Text(
-                    '${_uploadedFiles.length}/$_maxFiles',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      color: scheme.primary,
-                    ),
-                  ),
-                ],
-              ),
+              _buildLabel('Upload Receipt / Prescription', scheme),
               const SizedBox(height: 8),
-              _buildUploadArea(scheme),
-              if (_uploadedFiles.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                _buildUploadedFilesList(scheme),
-              ],
+              _documentPath == null
+                  ? _buildUploadArea(scheme)
+                  : _buildDocumentChip(scheme),
               const SizedBox(height: 16),
-              _buildLabel('Comments / Extra Information', scheme),
+              _buildLabel('Comments / Additional Notes', scheme),
               _buildTextField(
                 scheme: scheme,
                 controller: _commentController,
-                hint: 'Enter any supplementary context here...',
+                hint: 'Provide supplementary medical or payment context...',
                 prefixIcon: Icons.chat_bubble_outline_outlined,
                 maxLines: 4,
               ),
@@ -491,9 +617,48 @@ class _ReimbursementScreenState extends State<ReimbursementScreen> {
     );
   }
 
+  Widget _buildDocumentChip(ColorScheme scheme) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: scheme.primary.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.insert_drive_file_outlined,
+            color: scheme.primary,
+            size: 20,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              _documentFileName ?? '',
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 13, color: scheme.onSurface),
+            ),
+          ),
+          IconButton(
+            icon: Icon(
+              Icons.close,
+              size: 18,
+              color: scheme.error.withValues(alpha: 0.7),
+            ),
+            onPressed: _removeDocument,
+          ),
+        ],
+      ),
+    );
+  }
+
+  // --- STEP 4: REVIEW SUMMARY ---
   Widget _buildSummaryStep(ColorScheme scheme) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      controller: _scrollController,
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -505,16 +670,26 @@ class _ReimbursementScreenState extends State<ReimbursementScreen> {
           _buildCardContainer(
             scheme,
             children: [
-              _summaryRow(scheme, 'PA Code', _paCodeController.text),
-              _summaryRow(scheme, 'Issued By', _callCenterAgentController.text),
               _summaryRow(
                 scheme,
                 'Reimbursement Code',
                 _reimbursementCodeController.text,
               ),
+              _summaryRow(
+                scheme,
+                'Account Number',
+                _accountNumberController.text,
+              ),
+              _summaryRow(scheme, 'Bank Name', _bankNameController.text),
+              _summaryRow(
+                scheme,
+                'Account Name',
+                _accountNameController.text,
+                isLast: true,
+              ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           _buildCardContainer(
             scheme,
             children: [
@@ -530,7 +705,11 @@ class _ReimbursementScreenState extends State<ReimbursementScreen> {
               ),
               _summaryRow(scheme, 'State', _selectedState ?? '-'),
               _summaryRow(scheme, 'City', _selectedCity ?? '-'),
-              _summaryRow(scheme, 'Provider', _providerNameController.text),
+              _summaryRow(
+                scheme,
+                'Provider Name',
+                _providerNameController.text,
+              ),
               _summaryRow(
                 scheme,
                 'Claimed Amount',
@@ -539,112 +718,75 @@ class _ReimbursementScreenState extends State<ReimbursementScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           _buildCardContainer(
             scheme,
             children: [
-              _summaryRow(
-                scheme,
-                'Attachments',
-                '${_uploadedFiles.length} file(s)',
-              ),
+              _summaryRow(scheme, 'Attachment', _documentFileName ?? 'None'),
               _summaryRow(
                 scheme,
                 'Comments',
-                _commentController.text.isEmpty ? '-' : _commentController.text,
+                _commentController.text.isEmpty
+                    ? 'None'
+                    : _commentController.text,
                 isLast: true,
               ),
             ],
           ),
-          const SizedBox(height: 8),
+        ],
+      ),
+    );
+  }
+
+  // --- PROGRESS BAR ---
+  Widget _buildProgressBar(ColorScheme scheme) {
+    final stepTitles = [
+      'Code & Bank',
+      'Claim Details',
+      'Document',
+      'Review & Submit',
+    ];
+    final formStepIndex = _currentStep - 1;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
           Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Icon(
-                Icons.info_outline,
-                size: 16,
-                color: scheme.onSurface.withValues(alpha: 0.5),
+              Text(
+                'Step ${formStepIndex + 1} of 4',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: scheme.primary,
+                ),
               ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  'Check every field above. Submitting locks this claim for review.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: scheme.onSurface.withValues(alpha: 0.5),
-                  ),
+              Text(
+                stepTitles[formStepIndex],
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: scheme.onSurface.withValues(alpha: 0.7),
                 ),
               ),
             ],
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _summaryRow(
-    ColorScheme scheme,
-    String label,
-    String value, {
-    bool isLast = false,
-  }) {
-    return Padding(
-      padding: EdgeInsets.only(bottom: isLast ? 0 : 14),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 130,
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 13,
-                color: scheme.onSurface.withValues(alpha: 0.55),
-              ),
-            ),
-          ),
-          Expanded(
-            child: Text(
-              value.isEmpty ? '-' : value,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: scheme.onSurface,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildProgressBar(ColorScheme scheme) {
-    final displayStep = _currentStep; // 1..4
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Step $displayStep of 4',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: scheme.onSurface.withValues(alpha: 0.6),
-            ),
-          ),
           const SizedBox(height: 6),
           Row(
             children: List.generate(4, (i) {
-              final stepIndex = i + 1;
-              final isActive = stepIndex <= _currentStep;
+              final isActive = i <= formStepIndex;
               return Expanded(
-                child: Container(
-                  height: 4,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 250),
+                  height: 5,
                   margin: EdgeInsets.only(right: i == 3 ? 0 : 4),
                   decoration: BoxDecoration(
                     color: isActive
                         ? scheme.primary
-                        : scheme.onSurface.withValues(alpha: 0.1),
+                        : scheme.outlineVariant.withValues(alpha: 0.3),
                     borderRadius: BorderRadius.circular(4),
                   ),
                 ),
@@ -656,8 +798,14 @@ class _ReimbursementScreenState extends State<ReimbursementScreen> {
     );
   }
 
+  // --- BOTTOM NAV ---
   Widget _buildBottomNav(ColorScheme scheme) {
-    final isSummary = _currentStep == _Step.summary;
+    final isIntro = _currentStep == 0;
+    final isSummary = _currentStep == 4;
+    final isLoading = ref.watch(
+      reimbursementViewModelProvider.select((s) => s.isLoading),
+    );
+
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
       decoration: BoxDecoration(
@@ -670,16 +818,16 @@ class _ReimbursementScreenState extends State<ReimbursementScreen> {
         children: [
           Expanded(
             child: SizedBox(
-              height: 52,
+              height: 50,
               child: OutlinedButton(
-                onPressed: _back,
+                onPressed: isLoading ? null : _back,
                 style: OutlinedButton.styleFrom(
                   foregroundColor: scheme.onSurface.withValues(alpha: 0.7),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(14),
                   ),
                 ),
-                child: const Text('Back'),
+                child: Text(isIntro ? 'Cancel' : 'Back'),
               ),
             ),
           ),
@@ -687,24 +835,39 @@ class _ReimbursementScreenState extends State<ReimbursementScreen> {
           Expanded(
             flex: 2,
             child: SizedBox(
-              height: 52,
+              height: 50,
               child: ElevatedButton(
-                onPressed: isSummary ? _confirmAndSubmit : _next,
+                onPressed: isLoading
+                    ? null
+                    : (isSummary ? _confirmAndSubmit : _next),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: scheme.primary,
                   foregroundColor: scheme.onPrimary,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(14),
                   ),
                   elevation: 0,
                 ),
-                child: Text(
-                  isSummary ? 'Submit Claim Request' : 'Next',
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
+                child: isLoading
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : Text(
+                        isIntro
+                            ? 'I Have My Code'
+                            : (isSummary
+                                  ? 'Submit Reimbursement'
+                                  : 'Next Step'),
+                        style: const TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
               ),
             ),
           ),
@@ -713,6 +876,7 @@ class _ReimbursementScreenState extends State<ReimbursementScreen> {
     );
   }
 
+  // --- REUSABLE HELPERS (unchanged from before) ---
   Widget _buildSectionHeader(String title, IconData icon, ColorScheme scheme) {
     return Padding(
       padding: const EdgeInsets.only(left: 4, bottom: 12),
@@ -740,16 +904,9 @@ class _ReimbursementScreenState extends State<ReimbursementScreen> {
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(16),
+        color: scheme.surfaceContainerLow ?? scheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.3)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 8,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -800,30 +957,22 @@ class _ReimbursementScreenState extends State<ReimbursementScreen> {
           color: scheme.onSurface.withValues(alpha: 0.5),
         ),
         filled: true,
-        fillColor: scheme.surfaceContainerHigh,
+        fillColor: scheme.surfaceContainer,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
           vertical: 14,
         ),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide.none,
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide.none,
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: scheme.primary, width: 1.5),
-        ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: scheme.error, width: 1.2),
-        ),
-        focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: scheme.error, width: 1.5),
         ),
       ),
     );
@@ -840,30 +989,18 @@ class _ReimbursementScreenState extends State<ReimbursementScreen> {
     return DropdownButtonFormField<String>(
       initialValue: value,
       validator: validator,
-      dropdownColor: scheme.surfaceContainerHigh,
+      dropdownColor: scheme.surface,
       style: TextStyle(color: scheme.onSurface, fontSize: 14),
       decoration: InputDecoration(
         filled: true,
-        fillColor: scheme.surfaceContainerHigh,
+        fillColor: scheme.surfaceContainer,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
           vertical: 14,
         ),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide.none,
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: scheme.primary, width: 1.5),
-        ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: scheme.error, width: 1.2),
         ),
       ),
       hint: Text(
@@ -886,16 +1023,18 @@ class _ReimbursementScreenState extends State<ReimbursementScreen> {
 
   Widget _buildCityDropdown(ColorScheme scheme) {
     final isDisabled = _selectedState == null;
+    final availableCities = _citiesFor(_selectedState);
+
     return DropdownButtonFormField<String>(
       initialValue: _selectedCity,
       validator: (v) => v == null ? 'Select a city' : null,
-      dropdownColor: scheme.surfaceContainerHigh,
+      dropdownColor: scheme.surface,
       style: TextStyle(color: scheme.onSurface, fontSize: 14),
       decoration: InputDecoration(
         filled: true,
         fillColor: isDisabled
             ? scheme.onSurface.withValues(alpha: 0.05)
-            : scheme.surfaceContainerHigh,
+            : scheme.surfaceContainer,
         prefixIcon: Icon(
           Icons.location_on_outlined,
           size: 20,
@@ -906,20 +1045,8 @@ class _ReimbursementScreenState extends State<ReimbursementScreen> {
           vertical: 14,
         ),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide.none,
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: scheme.primary, width: 1.5),
-        ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: scheme.error, width: 1.2),
         ),
       ),
       hint: Text(
@@ -935,7 +1062,7 @@ class _ReimbursementScreenState extends State<ReimbursementScreen> {
       ),
       items: isDisabled
           ? []
-          : _cities
+          : availableCities
                 .map((city) => DropdownMenuItem(value: city, child: Text(city)))
                 .toList(),
       onChanged: isDisabled ? null : (v) => setState(() => _selectedCity = v),
@@ -958,8 +1085,8 @@ class _ReimbursementScreenState extends State<ReimbursementScreen> {
                   vertical: 14,
                 ),
                 decoration: BoxDecoration(
-                  color: scheme.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(12),
+                  color: scheme.surfaceContainer,
+                  borderRadius: BorderRadius.circular(14),
                   border: hasError
                       ? Border.all(color: scheme.error, width: 1.2)
                       : null,
@@ -1013,46 +1140,31 @@ class _ReimbursementScreenState extends State<ReimbursementScreen> {
   }
 
   Widget _buildUploadArea(ColorScheme scheme) {
-    final isMaxed = _uploadedFiles.length >= _maxFiles;
     return GestureDetector(
-      onTap: isMaxed ? null : _simulateFileUpload,
+      onTap: _pickDocument,
       child: Container(
         width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 22),
         decoration: BoxDecoration(
-          color: isMaxed
-              ? scheme.onSurface.withValues(alpha: 0.03)
-              : scheme.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isMaxed
-                ? scheme.onSurface.withValues(alpha: 0.1)
-                : scheme.primary.withValues(alpha: 0.25),
-            style: BorderStyle.solid,
-          ),
+          color: scheme.primary.withValues(alpha: 0.05),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: scheme.primary.withValues(alpha: 0.3)),
         ),
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(
-              Icons.cloud_upload_outlined,
-              color: isMaxed
-                  ? scheme.onSurface.withValues(alpha: 0.3)
-                  : scheme.primary,
-              size: 36,
-            ),
-            const SizedBox(height: 8),
+            Icon(Icons.cloud_upload_outlined, color: scheme.primary, size: 32),
+            const SizedBox(height: 6),
             Text(
-              isMaxed ? 'Maximum file limit reached' : 'Tap to upload files',
+              'Tap to upload receipt',
               style: TextStyle(
                 color: scheme.onSurface.withValues(alpha: 0.7),
-                fontSize: 14,
+                fontSize: 13,
                 fontWeight: FontWeight.w600,
               ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 2),
             Text(
-              'Supports PDF, JPG, PNG (Max 5MB per file)',
+              'Supports PDF, JPG, PNG (Max 5MB)',
               style: TextStyle(
                 color: scheme.onSurface.withValues(alpha: 0.4),
                 fontSize: 11,
@@ -1064,28 +1176,39 @@ class _ReimbursementScreenState extends State<ReimbursementScreen> {
     );
   }
 
-  Widget _buildUploadedFilesList(ColorScheme scheme) {
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: List.generate(_uploadedFiles.length, (index) {
-        return Chip(
-          backgroundColor: scheme.surfaceContainer,
-          side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5)),
-          avatar: Icon(
-            Icons.insert_drive_file_outlined,
-            size: 16,
-            color: scheme.primary,
+  Widget _summaryRow(
+    ColorScheme scheme,
+    String label,
+    String value, {
+    bool isLast = false,
+  }) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: isLast ? 0 : 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 120,
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                color: scheme.onSurface.withValues(alpha: 0.55),
+              ),
+            ),
           ),
-          label: Text(
-            _uploadedFiles[index],
-            style: TextStyle(fontSize: 12, color: scheme.onSurface),
+          Expanded(
+            child: Text(
+              value.isEmpty ? '-' : value,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: scheme.onSurface,
+              ),
+            ),
           ),
-          onDeleted: () => _removeFile(index),
-          deleteIconColor: scheme.error.withValues(alpha: 0.7),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        );
-      }),
+        ],
+      ),
     );
   }
 }

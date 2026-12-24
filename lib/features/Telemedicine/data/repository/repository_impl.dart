@@ -1,25 +1,58 @@
-import 'package:oceanic/features/Telemedicine/data/datasource/remote_datasource.dart';
-import 'package:oceanic/features/Telemedicine/data/models/agora_token_response.dart';
-import 'package:oceanic/features/Telemedicine/data/models/generate_token_request.dart';
-import 'package:oceanic/features/Telemedicine/domain/repository/telemedicine_repository.dart';
+// import 'package:oceanic/features/Telemedicine/data/models/agora_token_response.dart';
 
-class TelemedicineRepositoryImpl implements TelemedicineRepository {
-  final TelemedicineRemoteDataSource remoteDataSource;
+// import '../../domain/repository/telemedicine_repository.dart';
+// import '../datasource/telemedicine_remote_data_source.dart';
+// import '../models/appointment_model.dart';
 
-  TelemedicineRepositoryImpl(this.remoteDataSource);
+// class TelemedicineRepositoryImpl implements TelemedicineRepository {
+//   final TelemedicineRemoteDataSource _remoteDataSource;
 
-  @override
-  Future<AgoraTokenResponse> generateToken({
-    required String channel,
-    String role = 'publisher',
-   
-  }) {
-    return remoteDataSource.generateToken(
-      GenerateTokenRequest(
-        channel: channel,
-        role: role,
-       
-      ),
-    );
-  }
-}
+//   TelemedicineRepositoryImpl(this._remoteDataSource);
+
+//   @override
+//   Future<List<Map<String, dynamic>>> getDoctors() =>
+//       _remoteDataSource.getAvailableDoctors();
+
+//   @override
+//   Future<List<Map<String, dynamic>>> getDoctorSlots(String doctorId, String date) =>
+//       _remoteDataSource.getDoctorSlots(doctorId, date);
+
+//   @override
+//   Future<AppointmentModel> bookAppointment({
+//     required String doctorId,
+//     required String startAt,
+//     required String type,
+//     String? reason,
+//   }) =>
+//       _remoteDataSource.bookAppointment(
+//         doctorId: doctorId,
+//         startAt: startAt,
+//         type: type,
+//         reason: reason,
+//       );
+
+//   @override
+//   Future<List<AppointmentModel>> getAppointments({required bool isDoctor}) {
+//     return isDoctor
+//         ? _remoteDataSource.getDoctorAppointments()
+//         : _remoteDataSource.getMyAppointments();
+//   }
+
+//   @override
+//   Future<AgoraTokenModel> getAgoraToken(String appointmentId) =>
+//       _remoteDataSource.getAgoraToken(appointmentId);
+
+//   @override
+//   Future<void> submitPrescription({
+//     required String appointmentId,
+//     required String diagnosis,
+//     String? clinicalNotes,
+//     required List<Map<String, dynamic>> prescriptions,
+//   }) =>
+//       _remoteDataSource.savePrescription(
+//         appointmentId: appointmentId,
+//         diagnosis: diagnosis,
+//         clinicalNotes: clinicalNotes,
+//         prescriptions: prescriptions,
+//       );
+// }
