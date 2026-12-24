@@ -4,6 +4,9 @@ import '../provider/auth_provider.dart';
 import '../state/auth_state.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:oceanic/features/Telemedicine/data/datasource/call_notification_service.dart';
+import 'package:oceanic/features/Telemedicine/presentation/provider/telemedicine_booking_provider.dart';
+import 'package:oceanic/features/Telemedicine/presentation/provider/telemedicine_provider.dart';
+import 'package:oceanic/main.dart' show navigatorKey;
 
 class AuthViewModel extends Notifier<AuthState> {
   final LocalAuthentication _localAuth = LocalAuthentication();
@@ -23,6 +26,21 @@ class AuthViewModel extends Notifier<AuthState> {
 
   void clearError() {
     state = state.copyWith(error: null);
+  }
+
+  /// Connects chat and calls as the person who is logged in now.
+  /// If someone else was connected on this phone, they are disconnected first.
+  void _connectTelemedicine() {
+    final user = state.user;
+    final token = state.token;
+    if (user == null || token == null || token.isEmpty) return;
+
+    CallNotificationService.initSocket(
+      baseUrl: 'http://129.151.171.241:5000',
+      token: token,
+      role: user.role.toUpperCase() == 'DOCTOR' ? 'doctor' : 'member',
+      navigatorKey: navigatorKey,
+    );
   }
 
   /// App Startup: Check if token exists in FlutterSecureStorage and fetch user profile
@@ -45,6 +63,7 @@ class AuthViewModel extends Notifier<AuthState> {
         isAuthenticated: true,
         user: user,
       );
+      _connectTelemedicine();
     } catch (_) {
       state = state.copyWith(
         isLoading: false,
@@ -75,6 +94,7 @@ class AuthViewModel extends Notifier<AuthState> {
         user: response.user,
         token: response.token,
       );
+      _connectTelemedicine();
     } catch (e) {
       state = state.copyWith(isLoading: false, error: e.toString());
     }
@@ -165,6 +185,10 @@ class AuthViewModel extends Notifier<AuthState> {
     await storage.delete(key: 'token');
 
     state = const AuthState();
+
+    // Clears the last person's messages and appointments from memory.
+    ref.invalidate(telemedicineViewModelProvider);
+    ref.invalidate(telemedicineBookingViewModelProvider);
   }
 
   Future<bool> canUseBiometrics() async {
