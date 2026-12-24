@@ -6,62 +6,57 @@ import '../../data/models/refill_request_model.dart';
 import '../provider/medication_provider.dart';
 import '../state/medication_state.dart';
 
-class MedicationViewModel
-    extends Notifier<MedicationState> {
+class MedicationViewModel extends Notifier<MedicationState> {
   @override
   MedicationState build() {
     return const MedicationState();
   }
 
-  /// Get principal member + dependants
-Future<void> getBeneficiaries() async {
-  state = state.copyWith(
-    isLoading: true,
-    errorMessage: null,
-  );
+ 
+  Future<void> getBeneficiaries({bool forceRefresh = false}) async {
+    final hasExistingBeneficiary = state.selectedBeneficiary != null;
 
-  try {
-    final repository = ref.read(
-      medicationRepositoryProvider,
-    );
-
-    final beneficiaries =
-        await repository.getBeneficiaries();
-
-    final BeneficiaryModel? enrollee =
-        beneficiaries.isNotEmpty
-            ? beneficiaries.first
-            : null;
-
-    state = state.copyWith(
-      isLoading: false,
-      beneficiaries: beneficiaries,
-      selectedBeneficiary: enrollee,
-      chronicMedications: const [],
-    );
-
-    if (enrollee != null &&
-        enrollee.isChronicEligible) {
-      await getChronicMedications(
-        enrollee.id,
-      );
+    if (!hasExistingBeneficiary) {
+      state = state.copyWith(isLoading: true, errorMessage: null);
+    } else {
+      state = state.copyWith(errorMessage: null);
     }
-  } on DioException catch (error) {
-    state = state.copyWith(
-      isLoading: false,
-      errorMessage: _getErrorMessage(error),
-    );
-  } catch (error) {
-    state = state.copyWith(
-      isLoading: false,
-      errorMessage: error.toString(),
-    );
+
+    try {
+      final repository = ref.read(medicationRepositoryProvider);
+
+      final beneficiaries = await repository.getBeneficiaries(
+        forceRefresh: forceRefresh,
+      );
+
+      final BeneficiaryModel? enrollee = beneficiaries.isNotEmpty
+          ? beneficiaries.first
+          : null;
+
+      state = state.copyWith(
+        isLoading: false,
+        beneficiaries: beneficiaries,
+        selectedBeneficiary: enrollee,
+        chronicMedications: (enrollee != null && enrollee.isChronicEligible)
+            ? state.chronicMedications
+            : const [],
+      );
+
+      if (enrollee != null && enrollee.isChronicEligible) {
+        await getChronicMedications(enrollee.id, forceRefresh: forceRefresh);
+      }
+    } on DioException catch (error) {
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: _getErrorMessage(error),
+      );
+    } catch (error) {
+      state = state.copyWith(isLoading: false, errorMessage: error.toString());
+    }
   }
-}
+
   /// Select beneficiary
-  void selectBeneficiary(
-    BeneficiaryModel beneficiary,
-  ) {
+  void selectBeneficiary(BeneficiaryModel beneficiary) {
     state = state.copyWith(
       selectedBeneficiary: beneficiary,
       chronicMedications: [],
@@ -70,46 +65,40 @@ Future<void> getBeneficiaries() async {
     );
   }
 
-  /// Get chronic medications
+  /// Get chronic medications (Hive-first unless forceRefresh is true)
   Future<void> getChronicMedications(
-    int beneficiaryId,
-  ) async {
-    state = state.copyWith(
-      isLoading: true,
-      errorMessage: null,
-    );
+    int beneficiaryId, {
+    bool forceRefresh = false,
+  }) async {
+    final hasExistingMeds = state.chronicMedications.isNotEmpty;
+
+    if (!hasExistingMeds) {
+      state = state.copyWith(isLoading: true, errorMessage: null);
+    } else {
+      state = state.copyWith(errorMessage: null);
+    }
 
     try {
-      final repository = ref.read(
-        medicationRepositoryProvider,
-      );
+      final repository = ref.read(medicationRepositoryProvider);
 
-      final medications =
-          await repository.getChronicMedications(
+      final medications = await repository.getChronicMedications(
         beneficiaryId,
+        forceRefresh: forceRefresh,
       );
 
-      state = state.copyWith(
-        isLoading: false,
-        chronicMedications: medications,
-      );
+      state = state.copyWith(isLoading: false, chronicMedications: medications);
     } on DioException catch (error) {
       state = state.copyWith(
         isLoading: false,
         errorMessage: _getErrorMessage(error),
       );
     } catch (error) {
-      state = state.copyWith(
-        isLoading: false,
-        errorMessage: error.toString(),
-      );
+      state = state.copyWith(isLoading: false, errorMessage: error.toString());
     }
   }
 
   /// Submit refill request
-  Future<bool> submitRefill(
-    RefillRequestModel request,
-  ) async {
+  Future<bool> submitRefill(RefillRequestModel request) async {
     state = state.copyWith(
       isSubmitting: true,
       errorMessage: null,
@@ -117,16 +106,12 @@ Future<void> getBeneficiaries() async {
     );
 
     try {
-      final repository = ref.read(
-        medicationRepositoryProvider,
-      );
-
+      final repository = ref.read(medicationRepositoryProvider);
       await repository.submitRefill(request);
 
       state = state.copyWith(
         isSubmitting: false,
-        successMessage:
-            'Refill request submitted successfully',
+        successMessage: 'Refill request submitted successfully',
       );
 
       return true;
@@ -164,30 +149,22 @@ Future<void> getBeneficiaries() async {
     );
 
     try {
-      final repository = ref.read(
-        medicationRepositoryProvider,
-      );
+      final repository = ref.read(medicationRepositoryProvider);
 
-      final result =
-          await repository.submitPrescription(
+      final result = await repository.submitPrescription(
         beneficiaryId: beneficiaryId,
         state: stateName,
         city: city,
-        conditionOrIllness:
-            conditionOrIllness,
-        additionalComments:
-            additionalComments,
-        filePath:
-            prescriptionPath,
-       fileName:
-            prescriptionName,
+        conditionOrIllness: conditionOrIllness,
+        additionalComments: additionalComments,
+        filePath: prescriptionPath,
+        fileName: prescriptionName,
       );
 
       state = state.copyWith(
         isSubmitting: false,
         prescriptionResponse: result,
-        successMessage:
-            'Prescription submitted successfully',
+        successMessage: 'Prescription submitted successfully',
       );
 
       return true;
@@ -208,40 +185,26 @@ Future<void> getBeneficiaries() async {
     }
   }
 
-  String _getErrorMessage(
-    DioException error,
-  ) {
+  String _getErrorMessage(DioException error) {
     final responseData = error.response?.data;
 
     if (responseData is Map) {
       final errorData = responseData['error'];
-
-      // Example:
-      // {
-      //   "error": {
-      //     "detail":
-      //       "No active chronic profile..."
-      //   }
-      // }
 
       if (errorData is Map) {
         if (errorData['detail'] != null) {
           return errorData['detail'].toString();
         }
 
-        // Example refill error
-        final nonFieldErrors =
-            errorData['non_field_errors'];
+        final nonFieldErrors = errorData['non_field_errors'];
 
-        if (nonFieldErrors is List &&
-            nonFieldErrors.isNotEmpty) {
+        if (nonFieldErrors is List && nonFieldErrors.isNotEmpty) {
           return nonFieldErrors.first.toString();
         }
       }
 
       if (responseData['message'] != null) {
-        return responseData['message']
-            .toString();
+        return responseData['message'].toString();
       }
     }
 
@@ -249,9 +212,6 @@ Future<void> getBeneficiaries() async {
   }
 
   void clearMessage() {
-    state = state.copyWith(
-      errorMessage: null,
-      successMessage: null,
-    );
+    state = state.copyWith(errorMessage: null, successMessage: null);
   }
 }

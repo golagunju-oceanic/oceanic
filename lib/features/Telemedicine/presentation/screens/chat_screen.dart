@@ -1,22 +1,30 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:oceanic/core/provider/core_provider.dart';
 import 'package:oceanic/features/Telemedicine/data/datasource/call_notification_service.dart';
 import 'package:oceanic/features/Telemedicine/data/models/chat_message_model.dart';
 import 'package:oceanic/features/Telemedicine/data/models/telemedicine_model.dart';
-import 'package:oceanic/features/Telemedicine/presentation/provider/telemedicine_provider.dart';
-import 'connected_call_screen.dart';
 
 class ChatScreen extends ConsumerStatefulWidget {
-  final AppointmentModel appointment;
+  final AppointmentModel? appointment;
+  final String? doctorId;
+  final String? enrolleeId;
+  final String? peerName;
+  final String? appointmentId;
   final bool isDoctor;
 
   const ChatScreen({
     super.key,
-    required this.appointment,
+    this.appointment,
+    this.doctorId,
+    this.enrolleeId,
+    this.peerName,
+    this.appointmentId,
     required this.isDoctor,
   });
 
@@ -28,13 +36,31 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   final TextEditingController _textController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final List<ChatMessageModel> _messages = [];
+
+  StreamSubscription? _newMessageSub;
+  StreamSubscription? _historySub;
+
   bool _isComposing = false;
   bool _isUploading = false;
   bool _isLoading = true;
 
-  String get _doctorId => widget.appointment.doctorId;
+  // Safe parameter resolution (works with AppointmentModel or standalone IDs)
+  String get _doctorId => widget.doctorId ?? widget.appointment?.doctorId ?? '';
+
   String get _enrolleeId =>
-      widget.appointment.patient?.memberId ?? widget.appointment.patientId;
+      widget.enrolleeId ??
+      widget.appointment?.patient?.memberId ??
+      widget.appointment?.patientId ??
+      '';
+
+  String get _appointmentId =>
+      widget.appointmentId ?? widget.appointment?.id ?? '';
+
+  String get _peerName =>
+      widget.peerName ??
+      (widget.isDoctor
+          ? (widget.appointment?.patient?.fullName ?? 'Patient')
+          : (widget.appointment?.doctor?.fullName ?? 'Doctor'));
 
   @override
   void initState() {
@@ -42,15 +68,29 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     _initChat();
   }
 
-  Future<void> _initChat() async {
-    // 1. Join consultation room and direct chat room
-    CallNotificationService.joinConsultationRoom(widget.appointment.id);
-    CallNotificationService.socket?.emit("join_direct_chat", {
-      'doctorId': _doctorId,
-      'enrolleeId': _enrolleeId,
-    });
+  @override
+  void dispose() {
+    _newMessageSub?.cancel();
+    _historySub?.cancel();
+    _textController.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
 
-    // 2. Fetch persistent history (Outside and inside call)
+  Future<void> _initChat() async {
+    // 1. Join consultation room if tied to an appointment
+    if (_appointmentId.isNotEmpty) {
+      CallNotificationService.joinConsultationRoom(_appointmentId);
+    }
+    // 2. Join direct peer chat room (works without an active call)
+    if (_doctorId.isNotEmpty && _enrolleeId.isNotEmpty) {
+      CallNotificationService.socket?.emit("join_direct_chat", {
+        'doctorId': _doctorId,
+        'enrolleeId': _enrolleeId,
+      });
+    }
+
+    // 3. Fetch persistent history via REST
     try {
       final client = ref.read(apiClientProvider);
       final res = await client.get(
@@ -71,25 +111,29 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         _scrollToBottom();
       }
     } catch (_) {
-      // Fallback: Request via Socket
+      // Fallback: Request history via Socket
       CallNotificationService.socket?.emit("load_chat_history", {
-        'appointmentId': widget.appointment.id,
+        if (_appointmentId.isNotEmpty) 'appointmentId': _appointmentId,
         'doctorId': _doctorId,
         'enrolleeId': _enrolleeId,
       });
       if (mounted) setState(() => _isLoading = false);
     }
 
-    // 3. Listen for socket incoming messages
-    CallNotificationService.onNewChatMessage.listen((data) {
+    // 4. Listen for real-time incoming messages (with duplicate prevention)
+    _newMessageSub = CallNotificationService.onNewChatMessage.listen((data) {
       final msg = ChatMessageModel.fromJson(data);
-      if (mounted) {
+      if (!mounted) return;
+
+      final alreadyExists =
+          msg.id.isNotEmpty && _messages.any((m) => m.id == msg.id);
+      if (!alreadyExists) {
         setState(() => _messages.add(msg));
         _scrollToBottom();
       }
     });
 
-    CallNotificationService.onChatHistory.listen((history) {
+    _historySub = CallNotificationService.onChatHistory.listen((history) {
       if (mounted && _messages.isEmpty) {
         setState(() {
           _messages.clear();
@@ -117,14 +161,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   void _sendMessage({String? fileUrl, String? fileType}) {
     final text = _textController.text.trim();
     if (text.isEmpty && fileUrl == null) return;
-
+    final senderRole = widget.isDoctor ? 'DOCTOR' : 'ENROLLEE';
     CallNotificationService.socket?.emit("chat_message", {
       'doctorId': _doctorId,
       'enrolleeId': _enrolleeId,
-      'appointmentId': widget.appointment.id,
+      if (_appointmentId.isNotEmpty) 'appointmentId': _appointmentId,
       'content': text,
       'fileUrl': fileUrl,
       'fileType': fileType,
+      'senderRole': senderRole,
     });
 
     _textController.clear();
@@ -168,40 +213,46 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   void _showAttachmentPicker() {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF1F2C34),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      backgroundColor: isDark ? const Color(0xFF1F2C34) : Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
       ),
       builder: (ctx) => SafeArea(
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 24),
+          padding: EdgeInsets.symmetric(vertical: 20.h, horizontal: 24.w),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
               _buildPickerAction(
-                icon: Icons.camera_alt,
+                icon: Icons.camera_alt_rounded,
                 label: 'Camera',
                 color: Colors.pinkAccent,
+                isDark: isDark,
                 onTap: () {
                   Navigator.pop(ctx);
                   _pickAndUploadImage(ImageSource.camera);
                 },
               ),
               _buildPickerAction(
-                icon: Icons.image,
+                icon: Icons.image_rounded,
                 label: 'Gallery',
                 color: Colors.purpleAccent,
+                isDark: isDark,
                 onTap: () {
                   Navigator.pop(ctx);
                   _pickAndUploadImage(ImageSource.gallery);
                 },
               ),
               _buildPickerAction(
-                icon: Icons.note_alt,
+                icon: Icons.note_alt_rounded,
                 label: 'Prescription',
-                color: Colors.tealAccent,
+                color: const Color(0xFF00A884),
+                isDark: isDark,
                 onTap: () {
                   Navigator.pop(ctx);
                   _pickAndUploadImage(ImageSource.gallery);
@@ -218,102 +269,117 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     required IconData icon,
     required String label,
     required Color color,
+    required bool isDark,
     required VoidCallback onTap,
   }) {
     return InkWell(
       onTap: onTap,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          CircleAvatar(
-            radius: 28,
-            backgroundColor: color.withValues(alpha: 0.2),
-            child: Icon(icon, color: color, size: 28),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            label,
-            style: const TextStyle(color: Colors.white70, fontSize: 13),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _startCall({required bool isVideo}) {
-    final vm = ref.read(telemedicineViewModelProvider);
-    vm.startCallRing(widget.appointment.id);
-
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => ConnectedCallScreen(
-          viewModel: vm,
-          isVideo: isVideo,
-          isDoctor: widget.isDoctor,
+      borderRadius: BorderRadius.circular(14.r),
+      child: Padding(
+        padding: EdgeInsets.all(8.r),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircleAvatar(
+              radius: 26.r,
+              backgroundColor: color.withValues(alpha: 0.16),
+              child: Icon(icon, color: color, size: 26.r),
+            ),
+            SizedBox(height: 8.h),
+            Text(
+              label,
+              style: TextStyle(
+                color: isDark ? Colors.white70 : Colors.black87,
+                fontSize: 12.sp,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 
+  // void _startCall({required bool isVideo}) {
+  //   if (_appointmentId.isEmpty) {
+  //     ScaffoldMessenger.of(context).showSnackBar(
+  //       const SnackBar(
+  //         content: Text('Please schedule an appointment to start a call.'),
+  //       ),
+  //     );
+  //     return;
+  //   }
+
+  //   final vm = ref.read(telemedicineViewModelProvider);
+  //   vm.startCallRing(_appointmentId);
+
+  //   Navigator.push(
+  //     context,
+  //     MaterialPageRoute(
+  //       builder: (_) => ConnectedCallScreen(
+  //         viewModel: vm,
+  //         isVideo: isVideo,
+  //         isDoctor: widget.isDoctor,
+  //       ),
+  //     ),
+  //   );
+  // }
+
   @override
   Widget build(BuildContext context) {
-    final peerName = widget.isDoctor
-        ? (widget.appointment.patient?.fullName ?? 'Patient')
-        : (widget.appointment.doctor?.fullName ?? 'Doctor');
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0B141B), // WhatsApp dark background
+      backgroundColor: isDark
+          ? const Color(0xFF0B141B)
+          : const Color(0xFFECE5DD),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF1F2C34),
+        backgroundColor: isDark ? const Color(0xFF1F2C34) : scheme.primary,
         elevation: 1,
         titleSpacing: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: Colors.white),
+          icon: Icon(Icons.arrow_back, color: Colors.white, size: 22.r),
           onPressed: () => Navigator.pop(context),
         ),
         title: Row(
           children: [
             CircleAvatar(
-              radius: 19,
-              backgroundColor: Colors.blueAccent.withValues(alpha: 0.3),
-              child: const Icon(Icons.person, color: Colors.white, size: 22),
+              radius: 18.r,
+              backgroundColor: Colors.white24,
+              child: Icon(Icons.person, color: Colors.white, size: 20.r),
             ),
-            const SizedBox(width: 10),
+            SizedBox(width: 10.w),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    peerName,
+                    _peerName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 16,
+                    style: TextStyle(
+                      fontSize: 15.sp,
                       fontWeight: FontWeight.bold,
                       color: Colors.white,
                     ),
                   ),
-                  const Text(
+                  Text(
                     'online • consultation chat',
-                    style: TextStyle(fontSize: 11, color: Color(0xFF25D366)),
+                    style: TextStyle(
+                      fontSize: 10.5.sp,
+                      color: isDark
+                          ? const Color(0xFF25D366)
+                          : Colors.white.withValues(alpha: 0.85),
+                    ),
                   ),
                 ],
               ),
             ),
           ],
         ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.videocam, color: Colors.white),
-            onPressed: () => _startCall(isVideo: true),
-          ),
-          IconButton(
-            icon: const Icon(Icons.call, color: Colors.white),
-            onPressed: () => _startCall(isVideo: false),
-          ),
-          const SizedBox(width: 4),
-        ],
+      
       ),
       body: Column(
         children: [
@@ -324,33 +390,43 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             ),
           Expanded(
             child: _isLoading
-                ? const Center(child: CircularProgressIndicator())
+                ? Center(
+                    child: CircularProgressIndicator(color: scheme.primary),
+                  )
                 : _messages.isEmpty
                 ? Center(
                     child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 8,
+                      margin: EdgeInsets.symmetric(horizontal: 24.w),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 14.w,
+                        vertical: 10.h,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF182229),
-                        borderRadius: BorderRadius.circular(10),
+                        color: isDark
+                            ? const Color(0xFF182229)
+                            : Colors.white.withValues(alpha: 0.92),
+                        borderRadius: BorderRadius.circular(12.r),
+                        boxShadow: const [
+                          BoxShadow(color: Colors.black12, blurRadius: 4),
+                        ],
                       ),
-                      child: const Text(
+                      child: Text(
                         '🔒 Messages and prescriptions are securely saved for your consultation.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          color: Color(0xFFFFD279),
-                          fontSize: 12,
+                          color: isDark
+                              ? const Color(0xFFFFD279)
+                              : Colors.black87,
+                          fontSize: 11.5.sp,
                         ),
                       ),
                     ),
                   )
                 : ListView.builder(
                     controller: _scrollController,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 12.w,
+                      vertical: 10.h,
                     ),
                     itemCount: _messages.length,
                     itemBuilder: (context, index) {
@@ -359,85 +435,98 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                           ? msg.isDoctor
                           : msg.isEnrollee;
 
-                      return _ChatBubble(message: msg, isMe: isMe);
+                      return _ChatBubble(
+                        message: msg,
+                        isMe: isMe,
+                        isDark: isDark,
+                      );
                     },
                   ),
           ),
 
           // WhatsApp Bottom Input Bar
-          Container(
-            padding: const EdgeInsets.fromLTRB(8, 6, 8, 12),
-            color: Colors.transparent,
-            child: Row(
-              children: [
-                Expanded(
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1F2C34),
-                      borderRadius: BorderRadius.circular(25),
-                    ),
-                    child: Row(
-                      children: [
-                        const SizedBox(width: 12),
-                        IconButton(
-                          icon: const Icon(
-                            Icons.camera_alt_outlined,
-                            color: Colors.grey,
-                            size: 22,
-                          ),
-                          onPressed: () =>
-                              _pickAndUploadImage(ImageSource.camera),
-                        ),
-                        Expanded(
-                          child: TextField(
-                            controller: _textController,
-                            style: const TextStyle(color: Colors.white),
-                            decoration: const InputDecoration(
-                              hintText: 'Message or prescription...',
-                              hintStyle: TextStyle(
-                                color: Colors.grey,
-                                fontSize: 15,
-                              ),
-                              border: InputBorder.none,
-                              isDense: true,
-                              contentPadding: EdgeInsets.symmetric(
-                                vertical: 10,
-                              ),
+          SafeArea(
+            top: false,
+            child: Container(
+              padding: EdgeInsets.fromLTRB(8.w, 6.h, 8.w, 10.h),
+              color: Colors.transparent,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: isDark ? const Color(0xFF1F2C34) : Colors.white,
+                        borderRadius: BorderRadius.circular(25.r),
+                        boxShadow: const [
+                          BoxShadow(color: Colors.black12, blurRadius: 2),
+                        ],
+                      ),
+                      child: Row(
+                        children: [
+                          SizedBox(width: 4.w),
+                          IconButton(
+                            icon: Icon(
+                              Icons.camera_alt_outlined,
+                              color: Colors.grey,
+                              size: 21.r,
                             ),
-                            onChanged: (val) {
-                              setState(
-                                () => _isComposing = val.trim().isNotEmpty,
-                              );
-                            },
-                            onSubmitted: (_) => _sendMessage(),
+                            onPressed: () =>
+                                _pickAndUploadImage(ImageSource.camera),
                           ),
-                        ),
-                        IconButton(
-                          icon: const Icon(
-                            Icons.attach_file,
-                            color: Colors.grey,
-                            size: 22,
+                          Expanded(
+                            child: TextField(
+                              controller: _textController,
+                              style: TextStyle(
+                                color: isDark ? Colors.white : Colors.black87,
+                                fontSize: 14.sp,
+                              ),
+                              decoration: InputDecoration(
+                                hintText: 'Message or prescription...',
+                                hintStyle: TextStyle(
+                                  color: Colors.grey,
+                                  fontSize: 13.5.sp,
+                                ),
+                                border: InputBorder.none,
+                                isDense: true,
+                                contentPadding: EdgeInsets.symmetric(
+                                  vertical: 10.h,
+                                ),
+                              ),
+                              onChanged: (val) {
+                                setState(
+                                  () => _isComposing = val.trim().isNotEmpty,
+                                );
+                              },
+                              onSubmitted: (_) => _sendMessage(),
+                            ),
                           ),
-                          onPressed: _showAttachmentPicker,
-                        ),
-                      ],
+                          IconButton(
+                            icon: Icon(
+                              Icons.attach_file,
+                              color: Colors.grey,
+                              size: 21.r,
+                            ),
+                            onPressed: _showAttachmentPicker,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 6),
-                CircleAvatar(
-                  radius: 22,
-                  backgroundColor: const Color(0xFF00A884), // WhatsApp Green
-                  child: IconButton(
-                    icon: Icon(
-                      _isComposing ? Icons.send : Icons.mic,
-                      color: Colors.white,
-                      size: 19,
+                  SizedBox(width: 6.w),
+                  CircleAvatar(
+                    radius: 21.r,
+                    backgroundColor: const Color(0xFF00A884),
+                    child: IconButton(
+                      icon: Icon(
+                        _isComposing ? Icons.send : Icons.mic,
+                        color: Colors.white,
+                        size: 18.r,
+                      ),
+                      onPressed: () => _sendMessage(),
                     ),
-                    onPressed: () => _sendMessage(),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ],
@@ -449,8 +538,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 class _ChatBubble extends StatelessWidget {
   final ChatMessageModel message;
   final bool isMe;
+  final bool isDark;
 
-  const _ChatBubble({required this.message, required this.isMe});
+  const _ChatBubble({
+    required this.message,
+    required this.isMe,
+    required this.isDark,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -471,21 +565,28 @@ class _ChatBubble extends StatelessWidget {
       } catch (_) {}
     }
 
+    final bubbleColor = isMe
+        ? (isDark ? const Color(0xFF005C4B) : const Color(0xFFE7FFDB))
+        : (isDark ? const Color(0xFF1F2C34) : Colors.white);
+
+    final textColor = isDark ? Colors.white : Colors.black87;
+    final timeColor = isDark ? Colors.white54 : Colors.black45;
+
     return Align(
       alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 3),
-        padding: const EdgeInsets.all(8),
+        margin: EdgeInsets.symmetric(vertical: 3.h),
+        padding: EdgeInsets.all(8.r),
         constraints: BoxConstraints(
           maxWidth: MediaQuery.of(context).size.width * 0.78,
         ),
         decoration: BoxDecoration(
-          color: isMe ? const Color(0xFF005C4B) : const Color(0xFF1F2C34),
+          color: bubbleColor,
           borderRadius: BorderRadius.only(
-            topLeft: const Radius.circular(12),
-            topRight: const Radius.circular(12),
-            bottomLeft: Radius.circular(isMe ? 12 : 0),
-            bottomRight: Radius.circular(isMe ? 0 : 12),
+            topLeft: Radius.circular(12.r),
+            topRight: Radius.circular(12.r),
+            bottomLeft: Radius.circular(isMe ? 12.r : 0),
+            bottomRight: Radius.circular(isMe ? 0 : 12.r),
           ),
           boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 1)],
         ),
@@ -494,47 +595,44 @@ class _ChatBubble extends StatelessWidget {
           children: [
             if (fileUrl != null && fileUrl.isNotEmpty)
               Padding(
-                padding: const EdgeInsets.only(bottom: 6),
+                padding: EdgeInsets.only(bottom: 6.h),
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(8.r),
                   child: Image.network(
                     fileUrl,
                     loadingBuilder: (_, child, prog) => prog == null
                         ? child
-                        : const Center(
+                        : Center(
                             child: Padding(
-                              padding: EdgeInsets.all(12),
-                              child: CircularProgressIndicator(),
+                              padding: EdgeInsets.all(12.r),
+                              child: const CircularProgressIndicator(),
                             ),
                           ),
-                    errorBuilder: (_, __, ___) => const Icon(
-                      Icons.broken_image,
-                      size: 45,
-                      color: Colors.white70,
-                    ),
+                    errorBuilder: (_, __, ___) =>
+                        Icon(Icons.broken_image, size: 42.r, color: timeColor),
                   ),
                 ),
               ),
             if (displayText.isNotEmpty)
               Text(
                 displayText,
-                style: const TextStyle(color: Colors.white, fontSize: 15),
+                style: TextStyle(color: textColor, fontSize: 14.sp),
               ),
-            const SizedBox(height: 2),
+            SizedBox(height: 2.h),
             Row(
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 Text(
                   timeStr,
-                  style: const TextStyle(color: Colors.white54, fontSize: 10),
+                  style: TextStyle(color: timeColor, fontSize: 10.sp),
                 ),
                 if (isMe) ...[
-                  const SizedBox(width: 4),
-                  const Icon(
+                  SizedBox(width: 4.w),
+                  Icon(
                     Icons.done_all,
-                    color: Color(0xFF53BDEB),
-                    size: 14,
+                    color: const Color(0xFF53BDEB),
+                    size: 14.r,
                   ),
                 ],
               ],

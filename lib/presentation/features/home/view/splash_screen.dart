@@ -97,21 +97,21 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   void _navigateNext() {
     final authState = ref.read(authProvider);
 
-    if (!authState.isAuthenticated || authState.user == null) {
-      Navigator.of(
-        context,
-      ).pushReplacement(MaterialPageRoute(builder: (_) => const AuthScreen()));
-      return;
-    }
+    // if (!authState.isAuthenticated || authState.user == null) {
+    Navigator.of(
+      context,
+    ).pushReplacement(MaterialPageRoute(builder: (_) => const AuthScreen()));
+    // return;
+    // }
 
-    final isDoctor = authState.user?.role.toUpperCase() == 'DOCTOR';
+    // final isDoctor = authState.user?.role.toUpperCase() == 'DOCTOR';
 
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(
-        builder: (_) =>
-            isDoctor ? const DoctorAppointmentsScreen() : const HomeScreen(),
-      ),
-    );
+    // Navigator.of(context).pushReplacement(
+    //   MaterialPageRoute(
+    //     builder: (_) =>
+    //         isDoctor ? const DoctorAppointmentsScreen() : const HomeScreen(),
+    //   ),
+    // );
   }
 
   @override

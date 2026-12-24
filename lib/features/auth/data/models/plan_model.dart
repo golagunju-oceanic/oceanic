@@ -1,34 +1,34 @@
 class PlanModel {
   final String id;
   final String name;
-  final String basePlanId;
+  final String? basePlanId;
   final String? basePlanName;
   final String? hospitalTier;
   final String? variantType;
-  final String policyId;
+  final String? policyId;
   final bool isActive;
 
-  const PlanModel({
+  PlanModel({
     required this.id,
     required this.name,
-    required this.basePlanId,
+    this.basePlanId,
     this.basePlanName,
     this.hospitalTier,
     this.variantType,
-    required this.policyId,
-    required this.isActive,
+    this.policyId,
+    this.isActive = true,
   });
 
   factory PlanModel.fromJson(Map<String, dynamic> json) {
     return PlanModel(
-      id: json['id'].toString(),
+      id: json['id']?.toString() ?? '',
       name: json['name']?.toString() ?? '',
-      basePlanId: json['basePlanId'].toString(),
+      basePlanId: json['basePlanId']?.toString(),
       basePlanName: json['basePlanName']?.toString(),
       hospitalTier: json['hospitalTier']?.toString(),
       variantType: json['variantType']?.toString(),
-      policyId: json['policyId'].toString(),
-      isActive: json['isActive'] == true,
+      policyId: json['policyId']?.toString(),
+      isActive: json['isActive'] == true || json['basePlanActive'] == true,
     );
   }
 

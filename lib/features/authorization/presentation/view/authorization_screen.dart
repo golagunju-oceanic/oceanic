@@ -262,139 +262,151 @@ class _AuthorizationScreenState extends ConsumerState<AuthorizationScreen> {
 
                           await ref.read(authorizationListProvider.future);
                         },
-                        child: CustomScrollView(
-                          physics: const AlwaysScrollableScrollPhysics(
-                            parent: BouncingScrollPhysics(),
-                          ),
-                          slivers: [
-                            SliverToBoxAdapter(
-                              child: Center(
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 560,
-                                  ),
-                                  child: Padding(
-                                    padding: EdgeInsets.fromLTRB(
-                                      20.w,
-                                      8.h,
-                                      20.w,
-                                      100.h,
+                        child: RefreshIndicator(
+                          color: scheme.primary,
+                          onRefresh: () => ref
+                              .read(authorizationListProvider.notifier)
+                              .refresh(),
+                          child: CustomScrollView(
+                            physics: const AlwaysScrollableScrollPhysics(
+                              parent: BouncingScrollPhysics(),
+                            ),
+                            slivers: [
+                              SliverToBoxAdapter(
+                                child: Center(
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 560,
                                     ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        // =======================
-                                        // OVERVIEW
-                                        // =======================
-                                        _buildOverviewCard(
-                                          total: response.count,
-                                          pending: pending,
-                                          approved: approved,
-                                          reduced: reduced,
-                                          rejected: rejected,
-                                          scheme: scheme,
-                                          isDark: isDark,
-                                        ),
+                                    child: Padding(
+                                      padding: EdgeInsets.fromLTRB(
+                                        20.w,
+                                        8.h,
+                                        20.w,
+                                        100.h,
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          // =======================
+                                          // OVERVIEW
+                                          // =======================
+                                          _buildOverviewCard(
+                                            total: response.count,
+                                            pending: pending,
+                                            approved: approved,
+                                            reduced: reduced,
+                                            rejected: rejected,
+                                            scheme: scheme,
+                                            isDark: isDark,
+                                          ),
 
-                                        SizedBox(height: 28.h),
+                                          SizedBox(height: 28.h),
 
-                                        // =======================
-                                        // HEADER
-                                        // =======================
-                                        _buildSectionHeader(
-                                          title: 'Authorizations',
-                                          subtitle:
-                                              'Track treatment approvals and requests',
-                                          scheme: scheme,
-                                        ),
+                                          // =======================
+                                          // HEADER
+                                          // =======================
+                                          _buildSectionHeader(
+                                            title: 'Authorizations',
+                                            subtitle:
+                                                'Track treatment approvals and requests',
+                                            scheme: scheme,
+                                          ),
 
-                                        SizedBox(height: 14.h),
+                                          SizedBox(height: 14.h),
 
-                                        // =======================
-                                        // FILTER
-                                        // =======================
-                                        _buildDateFilter(
-                                          scheme: scheme,
-                                          isDark: isDark,
-                                        ),
+                                          // =======================
+                                          // FILTER
+                                          // =======================
+                                          _buildDateFilter(
+                                            scheme: scheme,
+                                            isDark: isDark,
+                                          ),
 
-                                        SizedBox(height: 20.h),
+                                          SizedBox(height: 20.h),
 
-                                        // =======================
-                                        // RESULT COUNT
-                                        // =======================
-                                        Row(
-                                          children: [
-                                            Text(
-                                              _selectedDateRange == null
-                                                  ? 'Recent requests'
-                                                  : 'Filtered results',
-                                              style: TextStyle(
-                                                fontSize: 13.sp,
-                                                fontWeight: FontWeight.w700,
-                                                color: scheme.onSurface,
-                                              ),
-                                            ),
-                                            SizedBox(width: 7.w),
-                                            Container(
-                                              padding: EdgeInsets.symmetric(
-                                                horizontal: 8.w,
-                                                vertical: 4.h,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: scheme.primary
-                                                    .withValues(alpha: 0.09),
-                                                borderRadius:
-                                                    BorderRadius.circular(30.r),
-                                              ),
-                                              child: Text(
-                                                filtered.length.toString(),
+                                          // =======================
+                                          // RESULT COUNT
+                                          // =======================
+                                          Row(
+                                            children: [
+                                              Text(
+                                                _selectedDateRange == null
+                                                    ? 'Recent requests'
+                                                    : 'Filtered results',
                                                 style: TextStyle(
-                                                  fontSize: 10.sp,
+                                                  fontSize: 13.sp,
                                                   fontWeight: FontWeight.w700,
-                                                  color: scheme.primary,
+                                                  color: scheme.onSurface,
                                                 ),
                                               ),
-                                            ),
-                                          ],
-                                        ),
-
-                                        SizedBox(height: 12.h),
-
-                                        // =======================
-                                        // LIST
-                                        // =======================
-                                        if (filtered.isEmpty)
-                                          _buildEmptyState(
-                                            scheme: scheme,
-                                            isFiltered:
-                                                _selectedDateRange != null,
-                                          )
-                                        else
-                                          ListView.separated(
-                                            shrinkWrap: true,
-                                            physics:
-                                                const NeverScrollableScrollPhysics(),
-                                            itemCount: filtered.length,
-                                            separatorBuilder: (context, index) {
-                                              return SizedBox(height: 12.h);
-                                            },
-                                            itemBuilder: (context, index) {
-                                              return _buildAuthorizationCard(
-                                                authorization: filtered[index],
-                                                scheme: scheme,
-                                                isDark: isDark,
-                                              );
-                                            },
+                                              SizedBox(width: 7.w),
+                                              Container(
+                                                padding: EdgeInsets.symmetric(
+                                                  horizontal: 8.w,
+                                                  vertical: 4.h,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: scheme.primary
+                                                      .withValues(alpha: 0.09),
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                        30.r,
+                                                      ),
+                                                ),
+                                                child: Text(
+                                                  filtered.length.toString(),
+                                                  style: TextStyle(
+                                                    fontSize: 10.sp,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: scheme.primary,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
                                           ),
-                                      ],
+
+                                          SizedBox(height: 12.h),
+
+                                          // =======================
+                                          // LIST
+                                          // =======================
+                                          if (filtered.isEmpty)
+                                            _buildEmptyState(
+                                              scheme: scheme,
+                                              isFiltered:
+                                                  _selectedDateRange != null,
+                                            )
+                                          else
+                                            ListView.separated(
+                                              shrinkWrap: true,
+                                              physics:
+                                                  const NeverScrollableScrollPhysics(),
+                                              itemCount: filtered.length,
+                                              separatorBuilder:
+                                                  (context, index) {
+                                                    return SizedBox(
+                                                      height: 12.h,
+                                                    );
+                                                  },
+                                              itemBuilder: (context, index) {
+                                                return _buildAuthorizationCard(
+                                                  authorization:
+                                                      filtered[index],
+                                                  scheme: scheme,
+                                                  isDark: isDark,
+                                                );
+                                              },
+                                            ),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       );
                     },
@@ -1160,7 +1172,7 @@ class _AuthorizationScreenState extends ConsumerState<AuthorizationScreen> {
 
             ElevatedButton(
               onPressed: () {
-                ref.invalidate(authorizationListProvider);
+                ref.read(authorizationListProvider.notifier).refresh();
               },
               child: const Text('Try again'),
             ),

@@ -1,24 +1,14 @@
 import 'package:file_picker/file_picker.dart';
-
 import 'package:flutter/material.dart';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-
 import 'package:image_picker/image_picker.dart';
-
 import 'package:oceanic/data/models/states.dart';
-
 import 'package:oceanic/features/medical-request/data/models/beneficiary_model.dart';
-
 import 'package:oceanic/features/medical-request/data/models/chorinc_medication_model.dart';
-
 import 'package:oceanic/features/medical-request/data/models/refill_request_model.dart';
-
 import 'package:oceanic/features/medical-request/presentation/provider/medication_provider.dart';
-
 import 'package:oceanic/features/medical-request/presentation/state/medication_state.dart';
-
 import 'package:oceanic/presentation/widgets/drawer.dart';
 
 class MedicalRequest extends ConsumerStatefulWidget {
@@ -370,132 +360,146 @@ class _MedicalRequestState extends ConsumerState<MedicalRequest> {
     MedicationState medicationState,
     bool isDark,
   ) {
-    return SingleChildScrollView(
-      key: const ValueKey('refill'),
-      physics: const BouncingScrollPhysics(),
-      padding: EdgeInsets.fromLTRB(20.w, 10.h, 20.w, 100.h),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildHeroCard(
-                scheme: scheme,
-                icon: Icons.autorenew_rounded,
-                eyebrow: 'MEDICATION REFILL',
-                title: 'Running low on medication?',
-                description:
-                    'Request a refill from your active chronic medication profile and have it processed for delivery.',
-              ),
-              SizedBox(height: 28.h),
-              _buildSectionTitle(
-                title: 'Enrollee',
-                subtitle:
-                    'The request will be made using your enrollee profile.',
-                scheme: scheme,
-              ),
-              SizedBox(height: 12.h),
-              _buildEnrolleeCard(scheme, medicationState, isDark),
-              SizedBox(height: 28.h),
-              _buildSectionTitle(
-                title: 'Delivery information',
-                subtitle: 'Tell us where your medication should be delivered.',
-                scheme: scheme,
-              ),
-              SizedBox(height: 14.h),
-              _buildFormLabel('State', scheme, required: true),
-              SizedBox(height: 7.h),
-              _buildSelectorTile(
-                text: _selectedState ?? 'Select State',
-                icon: Icons.map_outlined,
-                isSet: _selectedState != null,
-                scheme: scheme,
-                isDark: isDark,
-                onTap: () => _showSearchSheet(
-                  title: 'Search State',
-                  items: _nigerianStates,
-                  onSelected: (value) {
-                    setState(() {
-                      _selectedState = value;
-                      _selectedCity = null;
-                    });
-                  },
+    return RefreshIndicator(
+      color: scheme.primary,
+      onRefresh: () => ref
+          .read(medicationViewModelProvider.notifier)
+          .getBeneficiaries(forceRefresh: true),
+      child: SingleChildScrollView(
+        key: const ValueKey('refill'),
+        physics: const AlwaysScrollableScrollPhysics(
+          parent: BouncingScrollPhysics(),
+        ),
+        padding: EdgeInsets.fromLTRB(20.w, 10.h, 20.w, 100.h),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildHeroCard(
+                  scheme: scheme,
+                  icon: Icons.autorenew_rounded,
+                  eyebrow: 'MEDICATION REFILL',
+                  title: 'Running low on medication?',
+                  description:
+                      'Request a refill from your active chronic medication profile and have it processed for delivery.',
                 ),
-              ),
-              SizedBox(height: 18.h),
-              _buildFormLabel('City', scheme, required: true),
-              SizedBox(height: 7.h),
-              _buildSelectorTile(
-                text: _selectedCity ?? 'Select City',
-                icon: Icons.location_on_outlined,
-                isSet: _selectedCity != null,
-                scheme: scheme,
-                isDark: isDark,
-                onTap: _selectedState == null
-                    ? null
-                    : () {
-                        _showSearchSheet(
-                          title: 'Search City',
-                          items: _citiesFor(_selectedState),
-                          onSelected: (value) {
-                            setState(() {
-                              _selectedCity = value;
-                            });
-                          },
-                        );
-                      },
-              ),
-              SizedBox(height: 18.h),
-              _buildFormLabel('Delivery Address', scheme, required: true),
-              SizedBox(height: 7.h),
-              _buildTextField(
-                controller: _deliveryAddressController,
-                scheme: scheme,
-                isDark: isDark,
-                hint: 'Enter the full delivery address',
-                icon: Icons.home_outlined,
-              ),
-              SizedBox(height: 30.h),
-              Row(
-                children: [
-                  Expanded(
-                    child: _buildSectionTitle(
-                      title: 'Chronic medications',
-                      subtitle: 'Select the medication you want to refill.',
-                      scheme: scheme,
-                    ),
+                SizedBox(height: 28.h),
+                _buildSectionTitle(
+                  title: 'Enrollee',
+                  subtitle:
+                      'The request will be made using your enrollee profile.',
+                  scheme: scheme,
+                ),
+                SizedBox(height: 12.h),
+                _buildEnrolleeCard(scheme, medicationState, isDark),
+                SizedBox(height: 28.h),
+                _buildSectionTitle(
+                  title: 'Delivery information',
+                  subtitle:
+                      'Tell us where your medication should be delivered.',
+                  scheme: scheme,
+                ),
+                SizedBox(height: 14.h),
+                _buildFormLabel('State', scheme, required: true),
+                SizedBox(height: 7.h),
+                _buildSelectorTile(
+                  text: _selectedState ?? 'Select State',
+                  icon: Icons.map_outlined,
+                  isSet: _selectedState != null,
+                  scheme: scheme,
+                  isDark: isDark,
+                  onTap: () => _showSearchSheet(
+                    title: 'Search State',
+                    items: _nigerianStates,
+                    onSelected: (value) {
+                      setState(() {
+                        _selectedState = value;
+                        _selectedCity = null;
+                      });
+                    },
                   ),
-                  if (medicationState.selectedBeneficiary?.isChronicEligible ==
-                      true)
-                    IconButton(
-                      tooltip: 'Refresh',
-                      onPressed: () {
-                        final enrollee = medicationState.selectedBeneficiary;
-                        if (enrollee != null) {
-                          _loadChronicMedications(enrollee);
-                        }
-                      },
-                      icon: Icon(
-                        Icons.refresh_rounded,
-                        size: 21.r,
-                        color: scheme.primary,
+                ),
+                SizedBox(height: 18.h),
+                _buildFormLabel('City', scheme, required: true),
+                SizedBox(height: 7.h),
+                _buildSelectorTile(
+                  text: _selectedCity ?? 'Select City',
+                  icon: Icons.location_on_outlined,
+                  isSet: _selectedCity != null,
+                  scheme: scheme,
+                  isDark: isDark,
+                  onTap: _selectedState == null
+                      ? null
+                      : () {
+                          _showSearchSheet(
+                            title: 'Search City',
+                            items: _citiesFor(_selectedState),
+                            onSelected: (value) {
+                              setState(() {
+                                _selectedCity = value;
+                              });
+                            },
+                          );
+                        },
+                ),
+                SizedBox(height: 18.h),
+                _buildFormLabel('Delivery Address', scheme, required: true),
+                SizedBox(height: 7.h),
+                _buildTextField(
+                  controller: _deliveryAddressController,
+                  scheme: scheme,
+                  isDark: isDark,
+                  hint: 'Enter the full delivery address',
+                  icon: Icons.home_outlined,
+                ),
+                SizedBox(height: 30.h),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _buildSectionTitle(
+                        title: 'Chronic medications',
+                        subtitle: 'Select the medication you want to refill.',
+                        scheme: scheme,
                       ),
                     ),
-                ],
-              ),
-              SizedBox(height: 14.h),
-              _buildChronicMedicationSection(scheme, medicationState, isDark),
-              SizedBox(height: 30.h),
-              _buildSubmitButton(
-                label: 'Submit Refill Request',
-                scheme: scheme,
-                isLoading: medicationState.isSubmitting,
-                onPressed: _submitRefill,
-              ),
-              SizedBox(height: 22.h),
-              _buildContactFooter(scheme),
-            ],
+                    if (medicationState
+                            .selectedBeneficiary
+                            ?.isChronicEligible ==
+                        true)
+                      IconButton(
+                        tooltip: 'Refresh',
+                        onPressed: () {
+                          final enrollee = medicationState.selectedBeneficiary;
+                          if (enrollee != null) {
+                            _loadChronicMedications(
+                              enrollee,
+                              forceRefresh: true,
+                            );
+                          }
+                        },
+                        icon: Icon(
+                          Icons.refresh_rounded,
+                          size: 21.r,
+                          color: scheme.primary,
+                        ),
+                      ),
+                  ],
+                ),
+                SizedBox(height: 14.h),
+                _buildChronicMedicationSection(scheme, medicationState, isDark),
+                SizedBox(height: 30.h),
+                _buildSubmitButton(
+                  label: 'Submit Refill Request',
+                  scheme: scheme,
+                  isLoading: medicationState.isSubmitting,
+                  onPressed: _submitRefill,
+                ),
+                SizedBox(height: 22.h),
+                _buildContactFooter(scheme),
+              ],
+            ),
           ),
         ),
       ),
@@ -690,14 +694,17 @@ class _MedicalRequestState extends ConsumerState<MedicalRequest> {
     );
   }
 
-  Future<void> _loadChronicMedications(BeneficiaryModel beneficiary) async {
+  Future<void> _loadChronicMedications(
+    BeneficiaryModel beneficiary, {
+    bool forceRefresh = false,
+  }) async {
     if (!beneficiary.isChronicEligible) {
       return;
     }
 
     await ref
         .read(medicationViewModelProvider.notifier)
-        .getChronicMedications(beneficiary.id);
+        .getChronicMedications(beneficiary.id, forceRefresh: forceRefresh);
   }
 
   Future<void> _submitRefill() async {
@@ -799,143 +806,150 @@ class _MedicalRequestState extends ConsumerState<MedicalRequest> {
   // NEW PRESCRIPTION
 
   // --------------------------------------------------
-
   Widget _buildNewPrescriptionForm(
     ColorScheme scheme,
     MedicationState medicationState,
     bool isDark,
   ) {
-    return SingleChildScrollView(
-      key: const ValueKey('prescription'),
-      physics: const BouncingScrollPhysics(),
-      padding: EdgeInsets.fromLTRB(20.w, 10.h, 20.w, 100.h),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildHeroCard(
-                scheme: scheme,
-                icon: Icons.description_outlined,
-                eyebrow: 'NEW PRESCRIPTION',
-                title: 'Have a new prescription?',
-                description:
-                    'Upload a valid prescription and provide the details needed to process your medication request.',
-              ),
-              SizedBox(height: 28.h),
-              _buildSectionTitle(
-                title: 'Enrollee',
-                subtitle:
-                    'This prescription request will be linked to your profile.',
-                scheme: scheme,
-              ),
-              SizedBox(height: 12.h),
-              _buildEnrolleeCard(scheme, medicationState, isDark),
-              SizedBox(height: 28.h),
-              _buildSectionTitle(
-                title: 'Prescription',
-                subtitle: 'Upload a clear copy of the prescription.',
-                scheme: scheme,
-              ),
-              SizedBox(height: 14.h),
-              _buildFormLabel(
-                'Prescription Document / Photo',
-                scheme,
-                required: true,
-              ),
-              SizedBox(height: 7.h),
-              _buildPrescriptionUpload(scheme, isDark),
-              SizedBox(height: 28.h),
-              _buildSectionTitle(
-                title: 'Processing location',
-                subtitle:
-                    'Choose where the medication request should be processed.',
-                scheme: scheme,
-              ),
-              SizedBox(height: 14.h),
-              _buildFormLabel('State', scheme, required: true),
-              SizedBox(height: 7.h),
-              _buildSelectorTile(
-                text: _selectedState ?? 'Select State',
-                icon: Icons.map_outlined,
-                isSet: _selectedState != null,
-                scheme: scheme,
-                isDark: isDark,
-                onTap: () => _showSearchSheet(
-                  title: 'Search State',
-                  items: _nigerianStates,
-                  onSelected: (value) {
-                    setState(() {
-                      _selectedState = value;
-                      _selectedCity = null;
-                    });
-                  },
+    return RefreshIndicator(
+      color: scheme.primary,
+      onRefresh: () => ref
+          .read(medicationViewModelProvider.notifier)
+          .getBeneficiaries(forceRefresh: true),
+      child: SingleChildScrollView(
+        key: const ValueKey('prescription'),
+        physics: const AlwaysScrollableScrollPhysics(
+          parent: BouncingScrollPhysics(),
+        ),
+        padding: EdgeInsets.fromLTRB(20.w, 10.h, 20.w, 100.h),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildHeroCard(
+                  scheme: scheme,
+                  icon: Icons.description_outlined,
+                  eyebrow: 'NEW PRESCRIPTION',
+                  title: 'Have a new prescription?',
+                  description:
+                      'Upload a valid prescription and provide the details needed to process your medication request.',
                 ),
-              ),
-              SizedBox(height: 18.h),
-              _buildFormLabel('City / Location', scheme, required: true),
-              SizedBox(height: 7.h),
-              _buildSelectorTile(
-                text: _selectedCity ?? 'Select City',
-                icon: Icons.location_on_outlined,
-                isSet: _selectedCity != null,
-                scheme: scheme,
-                isDark: isDark,
-                onTap: _selectedState == null
-                    ? null
-                    : () {
-                        _showSearchSheet(
-                          title: 'Search City',
-                          items: _citiesFor(_selectedState),
-                          onSelected: (value) {
-                            setState(() {
-                              _selectedCity = value;
-                            });
-                          },
-                        );
-                      },
-              ),
-              SizedBox(height: 28.h),
-              _buildSectionTitle(
-                title: 'Medical information',
-                subtitle: 'Tell us what the prescription is for.',
-                scheme: scheme,
-              ),
-              SizedBox(height: 14.h),
-              _buildFormLabel('Condition / Illness', scheme, required: true),
-              SizedBox(height: 7.h),
-              _buildTextField(
-                controller: _conditionController,
-                scheme: scheme,
-                isDark: isDark,
-                hint: 'e.g. Malaria, hypertension',
-                icon: Icons.health_and_safety_outlined,
-              ),
-              SizedBox(height: 18.h),
-              _buildFormLabel('Additional Comments', scheme),
-              SizedBox(height: 7.h),
-              _buildTextField(
-                controller: _commentsController,
-                scheme: scheme,
-                isDark: isDark,
-                hint: 'Add any extra instructions or notes',
-                maxLines: 4,
-              ),
-              SizedBox(height: 30.h),
-              _buildSubmitButton(
-                label: 'Submit Prescription Request',
-                scheme: scheme,
-                isLoading: medicationState.isSubmitting,
-                onPressed: _submitPrescription,
-              ),
-              if (medicationState.prescriptionResponse != null) ...[
-                SizedBox(height: 16.h),
-                _buildPrescriptionSuccessCard(scheme, medicationState),
+                SizedBox(height: 28.h),
+                _buildSectionTitle(
+                  title: 'Enrollee',
+                  subtitle:
+                      'This prescription request will be linked to your profile.',
+                  scheme: scheme,
+                ),
+                SizedBox(height: 12.h),
+                _buildEnrolleeCard(scheme, medicationState, isDark),
+                SizedBox(height: 28.h),
+                _buildSectionTitle(
+                  title: 'Prescription',
+                  subtitle: 'Upload a clear copy of the prescription.',
+                  scheme: scheme,
+                ),
+                SizedBox(height: 14.h),
+                _buildFormLabel(
+                  'Prescription Document / Photo',
+                  scheme,
+                  required: true,
+                ),
+                SizedBox(height: 7.h),
+                _buildPrescriptionUpload(scheme, isDark),
+                SizedBox(height: 28.h),
+                _buildSectionTitle(
+                  title: 'Processing location',
+                  subtitle:
+                      'Choose where the medication request should be processed.',
+                  scheme: scheme,
+                ),
+                SizedBox(height: 14.h),
+                _buildFormLabel('State', scheme, required: true),
+                SizedBox(height: 7.h),
+                _buildSelectorTile(
+                  text: _selectedState ?? 'Select State',
+                  icon: Icons.map_outlined,
+                  isSet: _selectedState != null,
+                  scheme: scheme,
+                  isDark: isDark,
+                  onTap: () => _showSearchSheet(
+                    title: 'Search State',
+                    items: _nigerianStates,
+                    onSelected: (value) {
+                      setState(() {
+                        _selectedState = value;
+                        _selectedCity = null;
+                      });
+                    },
+                  ),
+                ),
+                SizedBox(height: 18.h),
+                _buildFormLabel('City / Location', scheme, required: true),
+                SizedBox(height: 7.h),
+                _buildSelectorTile(
+                  text: _selectedCity ?? 'Select City',
+                  icon: Icons.location_on_outlined,
+                  isSet: _selectedCity != null,
+                  scheme: scheme,
+                  isDark: isDark,
+                  onTap: _selectedState == null
+                      ? null
+                      : () {
+                          _showSearchSheet(
+                            title: 'Search City',
+                            items: _citiesFor(_selectedState),
+                            onSelected: (value) {
+                              setState(() {
+                                _selectedCity = value;
+                              });
+                            },
+                          );
+                        },
+                ),
+                SizedBox(height: 28.h),
+                _buildSectionTitle(
+                  title: 'Medical information',
+                  subtitle: 'Tell us what the prescription is for.',
+                  scheme: scheme,
+                ),
+                SizedBox(height: 14.h),
+                _buildFormLabel('Condition / Illness', scheme, required: true),
+                SizedBox(height: 7.h),
+                _buildTextField(
+                  controller: _conditionController,
+                  scheme: scheme,
+                  isDark: isDark,
+                  hint: 'e.g. Malaria, hypertension',
+                  icon: Icons.health_and_safety_outlined,
+                ),
+                SizedBox(height: 18.h),
+                _buildFormLabel('Additional Comments', scheme),
+                SizedBox(height: 7.h),
+                _buildTextField(
+                  controller: _commentsController,
+                  scheme: scheme,
+                  isDark: isDark,
+                  hint: 'Add any extra instructions or notes',
+                  maxLines: 4,
+                ),
+                SizedBox(height: 30.h),
+                _buildSubmitButton(
+                  label: 'Submit Prescription Request',
+                  scheme: scheme,
+                  isLoading: medicationState.isSubmitting,
+                  onPressed: _submitPrescription,
+                ),
+                if (medicationState.prescriptionResponse != null) ...[
+                  SizedBox(height: 16.h),
+                  _buildPrescriptionSuccessCard(scheme, medicationState),
+                ],
+                SizedBox(height: 22.h),
+                _buildContactFooter(scheme),
               ],
-              SizedBox(height: 22.h),
-              _buildContactFooter(scheme),
-            ],
+            ),
           ),
         ),
       ),
@@ -1229,7 +1243,9 @@ class _MedicalRequestState extends ConsumerState<MedicalRequest> {
         color: Colors.transparent,
         child: InkWell(
           onTap: () {
-            ref.read(medicationViewModelProvider.notifier).getBeneficiaries();
+            ref
+                .read(medicationViewModelProvider.notifier)
+                .getBeneficiaries(forceRefresh: true);
           },
           borderRadius: BorderRadius.circular(20.r),
           child: Ink(

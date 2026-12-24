@@ -10,11 +10,13 @@ class GetAuthorizations {
     String? status,
     int limit = 20,
     int offset = 0,
+    bool forceRefresh = false,
   }) {
     return repository.getAuthorizations(
       status: status,
       limit: limit,
       offset: offset,
+      forceRefresh: forceRefresh,
     );
   }
 }

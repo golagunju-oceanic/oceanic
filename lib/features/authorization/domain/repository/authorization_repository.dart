@@ -6,7 +6,11 @@ abstract class AuthorizationRepository {
     String? status,
     int limit = 20,
     int offset = 0,
+    bool forceRefresh = false,
   });
 
-  Future<AuthorizationDetailModel> getAuthorizationDetail(int authorizationId);
+  Future<AuthorizationDetailModel> getAuthorizationDetail(
+    int authorizationId, {
+    bool forceRefresh = false,
+  });
 }

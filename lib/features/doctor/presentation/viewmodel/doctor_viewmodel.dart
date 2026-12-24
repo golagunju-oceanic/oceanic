@@ -30,6 +30,10 @@ class DoctorViewModel extends ChangeNotifier {
 
   DoctorProfileModel? _profile;
   DoctorProfileModel? get profile => _profile;
+  int _unreadMessageCount = 0;
+  int get unreadMessageCount => _unreadMessageCount;
+
+
 
   List<AppointmentModel> _todayAppointments = [];
   List<AppointmentModel> get todayAppointments =>
@@ -81,6 +85,17 @@ class DoctorViewModel extends ChangeNotifier {
     } catch (e) {
       _isOnline = previous;
       _errorMessage = "Failed to update status: $e";
+      notifyListeners();
+    }
+  }
+    void incrementUnreadCount() {
+    _unreadMessageCount++;
+    notifyListeners();
+  }
+
+  void clearUnreadCount() {
+    if (_unreadMessageCount > 0) {
+      _unreadMessageCount = 0;
       notifyListeners();
     }
   }

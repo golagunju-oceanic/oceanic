@@ -26,11 +26,17 @@ class ChatMessageModel {
   bool get isDoctor => senderType.toUpperCase() == 'DOCTOR';
   bool get isEnrollee => senderType.toUpperCase() == 'ENROLLEE';
   bool get hasAttachment => fileUrl != null && fileUrl!.isNotEmpty;
-  bool get isImage => fileType == 'IMAGE' || (fileUrl != null && _isImageUrl(fileUrl!));
+
+  bool get isImage =>
+      fileType?.toUpperCase() == 'IMAGE' ||
+      (fileUrl != null && _isImageUrl(fileUrl!));
 
   static bool _isImageUrl(String url) {
     final lower = url.toLowerCase();
-    return lower.endsWith('.jpg') || lower.endsWith('.jpeg') || lower.endsWith('.png') || lower.endsWith('.webp');
+    return lower.endsWith('.jpg') ||
+        lower.endsWith('.jpeg') ||
+        lower.endsWith('.png') ||
+        lower.endsWith('.webp');
   }
 
   factory ChatMessageModel.fromJson(Map<String, dynamic> json) {
@@ -64,7 +70,9 @@ class ChatMessageModel {
       fileUrl: fUrl ?? json['fileUrl']?.toString(),
       fileType: fType ?? json['fileType']?.toString(),
       sentAt: parsedDate,
-      readAt: json['readAt'] != null ? DateTime.tryParse(json['readAt'].toString()) : null,
+      readAt: json['readAt'] != null
+          ? DateTime.tryParse(json['readAt'].toString())
+          : null,
     );
   }
 }

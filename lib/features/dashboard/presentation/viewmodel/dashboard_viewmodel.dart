@@ -5,14 +5,18 @@ import 'package:oceanic/features/dashboard/presentation/providers/dashboard_prov
 class DashboardViewModel extends AsyncNotifier<DashboardResponse> {
   @override
   Future<DashboardResponse> build() async {
-    return await ref.read(getDashboardUseCaseProvider)();
+    // Checks Hive first; only hits backend if cache is empty
+    return await ref.read(getDashboardUseCaseProvider)(forceRefresh: false);
   }
 
   Future<void> refreshDashboard() async {
-    state = const AsyncLoading();
+    
+    if (state.hasError) {
+      state = const AsyncLoading();
+    }
 
     state = await AsyncValue.guard(
-      () => ref.read(getDashboardUseCaseProvider)(),
+      () => ref.read(getDashboardUseCaseProvider)(forceRefresh: true),
     );
   }
 }

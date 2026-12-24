@@ -6,13 +6,15 @@ class DashboardRemoteDatasource {
 
   final ApiClient _apiClient;
 
-  Future<DashboardResponse> getDashboard() async {
-    final response = await _apiClient.get(
-      "/dashboard",
-    );
+  /// Fetches raw JSON map from backend so we can store it directly in Hive
+  Future<Map<String, dynamic>> getDashboardRaw() async {
+    final response = await _apiClient.get("/dashboard");
+    return Map<String, dynamic>.from(response.data);
+  }
 
-    return DashboardResponse.fromJson(
-      response.data,
-    );
+  /// Keep this if anything else calls it directly
+  Future<DashboardResponse> getDashboard() async {
+    final raw = await getDashboardRaw();
+    return DashboardResponse.fromJson(raw);
   }
 }

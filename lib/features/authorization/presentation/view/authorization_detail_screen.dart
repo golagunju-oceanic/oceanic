@@ -72,76 +72,111 @@ class AuthorizationDetailScreen extends ConsumerWidget {
                     ),
 
                     Expanded(
-                      child: SingleChildScrollView(
-                        physics: const BouncingScrollPhysics(),
-                        padding: EdgeInsets.fromLTRB(20.w, 8.h, 20.w, 50.h),
-                        child: Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 560),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _buildHeaderCard(
-                                  authorization: authorization,
-                                  status: status,
-                                  statusColor: statusColor,
-                                  scheme: scheme,
-                                  isDark: isDark,
-                                ),
+                      child: RefreshIndicator(
+                        color: scheme.primary,
+                        onRefresh: () async {
+                          try {
+                            await ref.read(
+                              getAuthorizationDetailUseCaseProvider,
+                            )(authorizationId, forceRefresh: true);
+                            ref.invalidate(
+                              authorizationDetailProvider(authorizationId),
+                            );
+                            await ref.read(
+                              authorizationDetailProvider(
+                                authorizationId,
+                              ).future,
+                            );
+                          } catch (e) {
+                            debugPrint(
+                              '[AUTHORIZATION] Detail refresh failed: $e',
+                            );
+                            if (!context.mounted) return;
 
-                                SizedBox(height: 24.h),
-
-                                Text(
-                                  'Authorized services',
-                                  style: TextStyle(
-                                    fontSize: 18.sp,
-                                    fontWeight: FontWeight.w800,
-                                    color: scheme.onSurface,
+                            ScaffoldMessenger.of(context)
+                              ..hideCurrentSnackBar()
+                              ..showSnackBar(
+                                SnackBar(
+                                  content: const Text(
+                                    'Unable to refresh. Check your internet connection.',
                                   ),
+                                  behavior: SnackBarBehavior.floating,
+                                  backgroundColor: scheme.error,
                                 ),
-
-                                SizedBox(height: 5.h),
-
-                                Text(
-                                  'Services and treatments reviewed under this authorization',
-                                  style: TextStyle(
-                                    fontSize: 11.5.sp,
-                                    height: 1.4,
-                                    color: scheme.onSurface.withValues(
-                                      alpha: 0.52,
-                                    ),
-                                  ),
-                                ),
-
-                                SizedBox(height: 16.h),
-
-                                if (authorization.lines.isEmpty)
-                                  _buildUnderReviewCard(
+                              );
+                          }
+                        },
+                        child: SingleChildScrollView(
+                          physics: const BouncingScrollPhysics(),
+                          padding: EdgeInsets.fromLTRB(20.w, 8.h, 20.w, 50.h),
+                          child: Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 560),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  _buildHeaderCard(
+                                    authorization: authorization,
+                                    status: status,
+                                    statusColor: statusColor,
                                     scheme: scheme,
                                     isDark: isDark,
-                                  )
-                                else
-                                  ListView.separated(
-                                    shrinkWrap: true,
-                                    physics:
-                                        const NeverScrollableScrollPhysics(),
-                                    itemCount: authorization.lines.length,
-                                    separatorBuilder: (context, index) {
-                                      return SizedBox(height: 12.h);
-                                    },
-                                    itemBuilder: (context, index) {
-                                      final line = authorization.lines[index];
-
-                                      return _buildServiceCard(
-                                        service: line.service,
-                                        status: line.status,
-                                        reason: line.reason,
-                                        scheme: scheme,
-                                        isDark: isDark,
-                                      );
-                                    },
                                   ),
-                              ],
+
+                                  SizedBox(height: 24.h),
+
+                                  Text(
+                                    'Authorized services',
+                                    style: TextStyle(
+                                      fontSize: 18.sp,
+                                      fontWeight: FontWeight.w800,
+                                      color: scheme.onSurface,
+                                    ),
+                                  ),
+
+                                  SizedBox(height: 5.h),
+
+                                  Text(
+                                    'Services and treatments reviewed under this authorization',
+                                    style: TextStyle(
+                                      fontSize: 11.5.sp,
+                                      height: 1.4,
+                                      color: scheme.onSurface.withValues(
+                                        alpha: 0.52,
+                                      ),
+                                    ),
+                                  ),
+
+                                  SizedBox(height: 16.h),
+
+                                  if (authorization.lines.isEmpty)
+                                    _buildUnderReviewCard(
+                                      scheme: scheme,
+                                      isDark: isDark,
+                                    )
+                                  else
+                                    ListView.separated(
+                                      shrinkWrap: true,
+                                      physics:
+                                          const NeverScrollableScrollPhysics(),
+                                      itemCount: authorization.lines.length,
+                                      separatorBuilder: (context, index) {
+                                        return SizedBox(height: 12.h);
+                                      },
+                                      itemBuilder: (context, index) {
+                                        final line = authorization.lines[index];
+
+                                        return _buildServiceCard(
+                                          service: line.service,
+                                          status: line.status,
+                                          reason: line.reason,
+                                          scheme: scheme,
+                                          isDark: isDark,
+                                        );
+                                      },
+                                    ),
+                                ],
+                              ),
                             ),
                           ),
                         ),

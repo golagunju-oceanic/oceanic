@@ -10,9 +10,13 @@ class ApiConstants {
   /// Physical Device
   // static const baseUrl = "http://192.168.1.100:3000/api";
 
-  /// Production
+  /// Development
+  // https://oceanic-mobile-backend-1.onrender.com
 
-  static const baseUrl = "https://oceanic-mobile-backend-1.onrender.com/api";
+  /// Staging
+  /// http://129.151.171.241:5000/api
+
+  static const baseUrl = "http://129.151.171.241:5000/api";
 
   static const login = "/api/auth/login";
 
