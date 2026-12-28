@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:oceanic/core/constants/app_constant.dart';
 
 class ApiClient {
   ApiClient(this._dio);
@@ -37,7 +38,11 @@ class ApiClient {
     return _dio.post(
       path,
       data: body,
-      options: Options(contentType: Headers.multipartFormDataContentType),
+      options: Options(
+        contentType: Headers.multipartFormDataContentType,
+        sendTimeout: AppConstants.uploadSendTimeout,
+        receiveTimeout: AppConstants.uploadReceiveTimeout,
+      ),
     );
   }
 

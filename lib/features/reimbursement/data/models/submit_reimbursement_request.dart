@@ -5,7 +5,7 @@ class SubmitReimbursementRequest {
   final String bankName;
   final String accountName;
   final String? enrolleeNotes;
-  final String documentPath;
+  final List<String> documentPaths;
   final List<ReimbursementItemRequest> items;
 
   SubmitReimbursementRequest({
@@ -15,7 +15,7 @@ class SubmitReimbursementRequest {
     required this.bankName,
     required this.accountName,
     this.enrolleeNotes,
-    required this.documentPath,
+    required this.documentPaths,
     required this.items,
   });
 }

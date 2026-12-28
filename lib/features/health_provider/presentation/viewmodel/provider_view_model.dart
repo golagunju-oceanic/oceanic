@@ -13,7 +13,6 @@ class ProviderViewModel extends Notifier<ProviderState> {
     _getProvidersUseCase = ref.read(getProvidersUseCaseProvider);
 
     Future.microtask(() async {
-      print("Calling loadProviders...");
       await loadProviders();
     });
 
@@ -22,16 +21,12 @@ class ProviderViewModel extends Notifier<ProviderState> {
 
   Future<void> loadProviders() async {
     try {
-      print("1. Starting loadProviders");
 
       state = state.copyWith(isLoading: true, error: null);
 
-      print("2. Calling use case");
 
       final providers = await _getProvidersUseCase();
 
-      print("3. Returned from use case");
-      print("Providers: ${providers.length}");
 
       state = state.copyWith(
         isLoading: false,
@@ -39,10 +34,7 @@ class ProviderViewModel extends Notifier<ProviderState> {
         filteredProviders: providers,
       );
 
-      print("4. State updated");
     } catch (e, stack) {
-      print("ERROR: $e");
-      print(stack);
 
       state = state.copyWith(isLoading: false, error: e.toString());
     }

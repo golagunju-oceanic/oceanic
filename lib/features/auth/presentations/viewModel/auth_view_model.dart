@@ -1,11 +1,18 @@
+import 'dart:async';
+
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/models/login_request.dart';
 import '../provider/auth_provider.dart';
 import '../state/auth_state.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:oceanic/features/Telemedicine/data/datasource/call_notification_service.dart';
+import 'package:oceanic/features/Telemedicine/data/datasource/call_ringer.dart';
+import 'package:oceanic/features/Telemedicine/data/datasource/telemedicine_config.dart';
 import 'package:oceanic/features/Telemedicine/presentation/provider/telemedicine_booking_provider.dart';
 import 'package:oceanic/features/Telemedicine/presentation/provider/telemedicine_provider.dart';
+import 'package:oceanic/features/Telemedicine/presentation/telemedicine_push.dart';
 import 'package:oceanic/main.dart' show navigatorKey;
 
 class AuthViewModel extends Notifier<AuthState> {
@@ -36,11 +43,37 @@ class AuthViewModel extends Notifier<AuthState> {
     if (user == null || token == null || token.isEmpty) return;
 
     CallNotificationService.initSocket(
-      baseUrl: 'http://129.151.171.241:5000',
+      baseUrl: telemedicineServerUrl,
       token: token,
       role: user.role.toUpperCase() == 'DOCTOR' ? 'doctor' : 'member',
       navigatorKey: navigatorKey,
     );
+
+    // Registers this phone for push, for enrollees and doctors. The server
+    // takes the person from the login token; the id here only tells the
+    // service when a different person has logged in.
+    unawaited(
+      ref.read(notificationDeviceServiceProvider).start(memberId: '${user.id}'),
+    );
+  }
+
+  /// Stops this phone from receiving the last person's calls and messages.
+  /// Must run while the login token is still saved.
+  Future<void> _stopPush() async {
+    try {
+      await ref
+          .read(notificationDeviceServiceProvider)
+          .stop()
+          .timeout(const Duration(seconds: 5));
+    } catch (error) {
+      debugPrint('Push was not switched off on the server: $error');
+      // Offline: throw the phone's address away, so old pushes cannot arrive.
+      try {
+        await FirebaseMessaging.instance.deleteToken().timeout(
+          const Duration(seconds: 5),
+        );
+      } catch (_) {}
+    }
   }
 
   /// App Startup: Check if token exists in FlutterSecureStorage and fetch user profile
@@ -180,6 +213,11 @@ class AuthViewModel extends Notifier<AuthState> {
   /// Log Out
   Future<void> logout() async {
     CallNotificationService.disconnect();
+    TelemedicinePush.instance.signedOut();
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      await CallRinger.stopAll();
+    }
+    await _stopPush();
 
     final storage = ref.read(secureStorageProvider);
     await storage.delete(key: 'token');

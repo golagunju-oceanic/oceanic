@@ -4,19 +4,15 @@ import 'package:oceanic/features/reimbursement/Presentation/provider/reimburseme
 import 'package:oceanic/features/reimbursement/data/models/submit_reimbursement_request.dart';
 
 import '../state/reimbursement_state.dart';
-import '../../domain/repository/reimbursement_repository.dart';
 
 class ReimbursementViewModel extends Notifier<ReimbursementState> {
-  late final ReimbursementRepository repository;
-
   @override
-  ReimbursementState build() {
-    repository = ref.read(reimbursementRepositoryProvider);
-
-    return const ReimbursementState();
-  }
+  ReimbursementState build() => const ReimbursementState();
 
   Future<void> submitReimbursement(SubmitReimbursementRequest request) async {
+    // A second tap must never send a second claim.
+    if (state.isLoading) return;
+
     state = state.copyWith(
       isLoading: true,
       isSuccess: false,
@@ -24,7 +20,9 @@ class ReimbursementViewModel extends Notifier<ReimbursementState> {
     );
 
     try {
-      final response = await repository.submitReimbursement(request);
+      final response = await ref
+          .read(reimbursementRepositoryProvider)
+          .submitReimbursement(request);
 
       state = state.copyWith(
         isLoading: false,
@@ -35,7 +33,7 @@ class ReimbursementViewModel extends Notifier<ReimbursementState> {
       state = state.copyWith(
         isLoading: false,
         isSuccess: false,
-        errorMessage: e.toString(),
+        errorMessage: e.toString().replaceFirst('Exception: ', ''),
       );
     }
   }

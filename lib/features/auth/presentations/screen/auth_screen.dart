@@ -95,7 +95,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                   width: 40.w,
                   height: 4.h,
                   decoration: BoxDecoration(
-                    color: scheme.onSurface.withValues(alpha: 0.2),
+                    color: Colors.red.withValues(alpha: 0.2),
                     borderRadius: BorderRadius.circular(10.r),
                   ),
                 ),
@@ -115,7 +115,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                 style: TextStyle(
                   fontSize: 13.sp,
                   height: 1.5,
-                  color: scheme.onSurface.withValues(alpha: 0.75),
+                  color: Colors.red.withValues(alpha: 0.75),
                 ),
               ),
               SizedBox(height: 20.h),
@@ -124,7 +124,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                 height: 44.h,
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: scheme.primary,
+                    backgroundColor: Colors.red,
+                    // scheme.primary,
                     foregroundColor: scheme.onPrimary,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12.r),
@@ -475,7 +476,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                                 : loginUser,
                                             style: ElevatedButton.styleFrom(
                                               elevation: 0,
-                                              backgroundColor: scheme.primary,
+                                              backgroundColor:Colors.red,
+                                              //  scheme.primary,
                                               foregroundColor: scheme.onPrimary,
                                               disabledBackgroundColor: scheme
                                                   .primary

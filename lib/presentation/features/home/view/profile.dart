@@ -191,17 +191,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               // Profile Hero Card
-                              _buildProfileHero(
-                                scheme: scheme,
-                                isDark: isDark,
-                                fullName: fullName,
-                                email: email,
-                                memberId: memberId,
-                                plan: plan,
-                                dependantCount: dependants.length,
-                                photo: profilePhotoUrl,
-                              ),
-
                               SizedBox(height: 28.h),
 
                               // Digital Card Section Header
@@ -573,6 +562,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 width: 60.r,
                 height: 60.r,
                 errorBuilder: (context, error, stackTrace) {
+                  debugPrint('Photo failed: $error');
                   return _buildProfileInitial(initial);
                 },
               )

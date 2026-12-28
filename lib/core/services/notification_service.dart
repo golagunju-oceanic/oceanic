@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
@@ -32,6 +33,12 @@ class NotificationService {
   StreamSubscription<String>? _tokenSubscription;
 
   bool _initialized = false;
+
+  /// Called with the push data when a notification is tapped.
+  void Function(Map<String, dynamic> data)? onTap;
+
+  /// Called for silent pushes while the app is open, such as incoming calls.
+  Future<void> Function(Map<String, dynamic> data)? onData;
 
   // ======================================================
   // INITIALIZATION
@@ -100,12 +107,16 @@ class NotificationService {
         await _localNotifications.initialize(
           initializationSettings,
           onDidReceiveNotificationResponse: (response) {
-            debugPrint('Local notification opened: ${response.payload}');
-
-            // Notification navigation will be implemented
-            // after checking the authenticated enrollee.
+            _handlePayloadTap(response.payload);
           },
         );
+
+        // The app was closed, then opened from a notification it had shown.
+        final launch = await _localNotifications
+            .getNotificationAppLaunchDetails();
+        if (launch?.didNotificationLaunchApp ?? false) {
+          _handlePayloadTap(launch?.notificationResponse?.payload);
+        }
 
         // Android notification channel.
         if (defaultTargetPlatform == TargetPlatform.android) {
@@ -196,6 +207,7 @@ class NotificationService {
     // Don't display silent/data-only messages as visible alerts.
     if (notification == null) {
       debugPrint('Data-only FCM message received.');
+      await onData?.call(message.data);
       return;
     }
 
@@ -220,7 +232,7 @@ class NotificationService {
             playSound: true,
           ),
         ),
-        payload: message.data['type']?.toString(),
+        payload: jsonEncode(message.data),
       );
 
       debugPrint('System notification displayed.');
@@ -252,8 +264,20 @@ class NotificationService {
   // NOTIFICATION TAP
   // ======================================================
 
+  void _handlePayloadTap(String? payload) {
+    if (payload == null || payload.isEmpty) return;
+    try {
+      final data = jsonDecode(payload);
+      if (data is Map<String, dynamic>) onTap?.call(data);
+    } on FormatException {
+      debugPrint('Notification without data was opened.');
+    }
+  }
+
   void _handleNotificationTap(RemoteMessage message) {
     debugPrint('FCM notification opened: ${message.messageId}');
+
+    onTap?.call(message.data);
 
     final type = message.data['type'];
 
