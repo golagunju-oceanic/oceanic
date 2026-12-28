@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import 'package:oceanic/features/health_provider/data/model/provider_filters.dart';
+import 'package:oceanic/features/health_provider/data/model/provider_model.dart';
 import 'package:oceanic/features/health_provider/presentation/provider/provider_provider.dart';
+
 import 'package:oceanic/features/health_provider/presentation/state/provider_state.dart';
-import 'package:oceanic/features/policy/presentation/provider/policy_provider.dart';
 import 'package:oceanic/presentation/widgets/drawer.dart';
 
 class HealthProvider extends ConsumerStatefulWidget {
@@ -20,26 +22,6 @@ class _HealthProviderState extends ConsumerState<HealthProvider> {
   final ScrollController _scrollController = ScrollController();
 
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
-
-  String? _selectedPlanVariant;
-  String? _selectedTier;
-
-  final List<String> _planVariants = [
-    'My Active Plan',
-    'Aqua Plan',
-    'Teal Plan',
-    'Cerulean Plan',
-    'Admiral Plan',
-    'All Plans',
-  ];
-
-  final List<String> _tiers = [
-    'All Tiers',
-    'Tier 1',
-    'Tier 2',
-    'Tier 3',
-    'Tier 4',
-  ];
 
   @override
   void dispose() {
@@ -65,14 +47,15 @@ class _HealthProviderState extends ConsumerState<HealthProvider> {
   // FILTER
   // ============================================================
 
-  void _openFilter({required String activePlan}) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
+  void _openFilter() {
+    final scheme = Theme.of(context).colorScheme;
+    final providerState = ref.read(providerNotifierProvider);
+    final response = providerState.response;
+    if (response == null) return;
 
-    String tempPlan = _selectedPlanVariant ?? 'My Active Plan';
-
-    String tempTier = _selectedTier ?? 'All Tiers';
+    var tier = providerState.filters.tier;
+    var type = providerState.filters.type;
+    var region = providerState.filters.state;
 
     showModalBottomSheet(
       context: context,
@@ -129,7 +112,7 @@ class _HealthProviderState extends ConsumerState<HealthProvider> {
                                 SizedBox(height: 4.h),
 
                                 Text(
-                                  'Refine the provider directory',
+                                  'Only providers your plan covers are shown',
                                   style: TextStyle(
                                     fontSize: 11.5.sp,
                                     color: scheme.onSurface.withValues(
@@ -152,112 +135,81 @@ class _HealthProviderState extends ConsumerState<HealthProvider> {
 
                       SizedBox(height: 24.h),
 
-                      // ========================================
-                      // PLAN
-                      // ========================================
                       _buildFilterSectionTitle(
-                        title: 'Plan Variant',
-                        subtitle: 'Your active plan is $activePlan',
+                        title: 'Tier',
+                        subtitle:
+                            'Your plan covers ${_tierLabel(response.planTiers)}',
                         scheme: scheme,
                       ),
-
                       SizedBox(height: 12.h),
-
                       Wrap(
                         spacing: 8.w,
                         runSpacing: 9.h,
-                        children: _planVariants.map((variant) {
-                          final selected = tempPlan == variant;
-
-                          final label = variant == 'My Active Plan'
-                              ? 'My Plan ($activePlan)'
-                              : variant;
-
-                          return ChoiceChip(
-                            label: Text(label),
-                            selected: selected,
-                            showCheckmark: false,
-                            onSelected: (_) {
-                              setModalState(() {
-                                tempPlan = variant;
-                              });
-                            },
-                            selectedColor: scheme.primary,
-                            backgroundColor: scheme.surface,
-                            side: BorderSide(
-                              color: selected
-                                  ? scheme.primary
-                                  : scheme.onSurface.withValues(
-                                      alpha: isDark ? 0.10 : 0.06,
-                                    ),
+                        children: [
+                          _buildChoice(
+                            label: 'All my tiers',
+                            selected: tier == null,
+                            onTap: () => setModalState(() => tier = null),
+                          ),
+                          for (final option in response.tierOptions)
+                            _buildChoice(
+                              label: 'Tier $option',
+                              selected: tier == option,
+                              onTap: () => setModalState(() => tier = option),
                             ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(30.r),
-                            ),
-                            labelStyle: TextStyle(
-                              fontSize: 10.8.sp,
-                              fontWeight: selected
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              color: selected
-                                  ? scheme.onPrimary
-                                  : scheme.onSurface.withValues(alpha: 0.68),
-                            ),
-                          );
-                        }).toList(),
+                        ],
                       ),
 
                       SizedBox(height: 28.h),
 
-                      // ========================================
-                      // TIER
-                      // ========================================
                       _buildFilterSectionTitle(
-                        title: 'Network Tier',
-                        subtitle: 'Choose a preferred provider tier',
+                        title: 'Type',
+                        subtitle: 'The kind of care you need',
                         scheme: scheme,
                       ),
-
                       SizedBox(height: 12.h),
-
                       Wrap(
                         spacing: 8.w,
                         runSpacing: 9.h,
-                        children: _tiers.map((tier) {
-                          final selected = tempTier == tier;
+                        children: [
+                          _buildChoice(
+                            label: 'All types',
+                            selected: type == null,
+                            onTap: () => setModalState(() => type = null),
+                          ),
+                          for (final option in response.typeOptions)
+                            _buildChoice(
+                              label: option,
+                              selected: type == option,
+                              onTap: () => setModalState(() => type = option),
+                            ),
+                        ],
+                      ),
 
-                          return ChoiceChip(
-                            label: Text(tier),
-                            selected: selected,
-                            showCheckmark: false,
-                            onSelected: (_) {
-                              setModalState(() {
-                                tempTier = tier;
-                              });
-                            },
-                            selectedColor: scheme.primary,
-                            backgroundColor: scheme.surface,
-                            side: BorderSide(
-                              color: selected
-                                  ? scheme.primary
-                                  : scheme.onSurface.withValues(
-                                      alpha: isDark ? 0.10 : 0.06,
-                                    ),
+                      SizedBox(height: 28.h),
+
+                      _buildFilterSectionTitle(
+                        title: 'State',
+                        subtitle: 'Where the provider is',
+                        scheme: scheme,
+                      ),
+                      SizedBox(height: 12.h),
+                      Wrap(
+                        spacing: 8.w,
+                        runSpacing: 9.h,
+                        children: [
+                          _buildChoice(
+                            label: 'All states',
+                            selected: region == null,
+                            onTap: () => setModalState(() => region = null),
+                          ),
+                          for (final option in response.stateOptions)
+                            _buildChoice(
+                              label: option,
+                              selected: region == option,
+                              onTap: () => setModalState(() => region = option),
                             ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(30.r),
-                            ),
-                            labelStyle: TextStyle(
-                              fontSize: 10.8.sp,
-                              fontWeight: selected
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              color: selected
-                                  ? scheme.onPrimary
-                                  : scheme.onSurface.withValues(alpha: 0.68),
-                            ),
-                          );
-                        }).toList(),
+                        ],
                       ),
 
                       SizedBox(height: 30.h),
@@ -270,18 +222,7 @@ class _HealthProviderState extends ConsumerState<HealthProvider> {
                           Expanded(
                             child: OutlinedButton(
                               onPressed: () {
-                                setModalState(() {
-                                  tempPlan = 'My Active Plan';
-
-                                  tempTier = 'All Tiers';
-                                });
-
-                                setState(() {
-                                  _selectedPlanVariant = 'My Active Plan';
-
-                                  _selectedTier = 'All Tiers';
-                                });
-
+                                _applyFilters(const ProviderFilters());
                                 Navigator.pop(sheetContext);
                               },
                               style: OutlinedButton.styleFrom(
@@ -310,12 +251,13 @@ class _HealthProviderState extends ConsumerState<HealthProvider> {
                           Expanded(
                             child: ElevatedButton(
                               onPressed: () {
-                                setState(() {
-                                  _selectedPlanVariant = tempPlan;
-
-                                  _selectedTier = tempTier;
-                                });
-
+                                _applyFilters(
+                                  ProviderFilters(
+                                    tier: tier,
+                                    type: type,
+                                    state: region,
+                                  ),
+                                );
                                 Navigator.pop(sheetContext);
                               },
                               style: ElevatedButton.styleFrom(
@@ -349,7 +291,50 @@ class _HealthProviderState extends ConsumerState<HealthProvider> {
     );
   }
 
-  
+  void _applyFilters(ProviderFilters filters) {
+    ref.read(providerNotifierProvider.notifier).applyFilters(filters);
+  }
+
+  /// [2, 3, 4] -> "Tier 2, 3 & 4"
+  String _tierLabel(List<int> tiers) {
+    if (tiers.isEmpty) return 'no tier yet';
+    if (tiers.length == 1) return 'Tier ${tiers.first}';
+    final start = tiers.sublist(0, tiers.length - 1).join(', ');
+    return 'Tier $start & ${tiers.last}';
+  }
+
+  Widget _buildChoice({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      showCheckmark: false,
+      onSelected: (_) => onTap(),
+      selectedColor: scheme.primary,
+      backgroundColor: scheme.surface,
+      side: BorderSide(
+        color: selected
+            ? scheme.primary
+            : scheme.onSurface.withValues(alpha: isDark ? 0.10 : 0.06),
+      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30.r)),
+      labelStyle: TextStyle(
+        fontSize: 10.8.sp,
+        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+        color: selected
+            ? scheme.onPrimary
+            : scheme.onSurface.withValues(alpha: 0.68),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -360,12 +345,10 @@ class _HealthProviderState extends ConsumerState<HealthProvider> {
 
     final viewModel = ref.read(providerNotifierProvider.notifier);
 
-    final policyState = ref.watch(policyProvider);
-
-    final activeUserPlan =
-        policyState.card?.planVariant.trim().isNotEmpty == true
-        ? policyState.card!.planVariant.toUpperCase()
-        : 'PLAN NOT AVAILABLE';
+    final response = providerState.response;
+    final activeUserPlan = response == null
+        ? 'Loading your plan...'
+        : '${response.planName ?? 'Plan not available'} (${_tierLabel(response.planTiers)})';
 
     return Scaffold(
       key: _scaffoldKey,
@@ -441,9 +424,7 @@ class _HealthProviderState extends ConsumerState<HealthProvider> {
                                     // =========================
                                     _buildHeroCard(
                                       activePlan: activeUserPlan,
-                                      providerCount: providerState
-                                          .filteredProviders
-                                          .length,
+                                      providerCount: providerState.total,
                                       scheme: scheme,
                                       isDark: isDark,
                                     ),
@@ -468,7 +449,6 @@ class _HealthProviderState extends ConsumerState<HealthProvider> {
                                     _buildSearchBar(
                                       scheme: scheme,
                                       isDark: isDark,
-                                      activePlan: activeUserPlan,
                                     ),
 
                                     SizedBox(height: 12.h),
@@ -482,10 +462,13 @@ class _HealthProviderState extends ConsumerState<HealthProvider> {
                                       activePlan: activeUserPlan,
                                     ),
 
-                                    if (_hasSelectedFilters) ...[
+                                    if (!providerState.filters.isEmpty) ...[
                                       SizedBox(height: 12.h),
 
-                                      _buildSelectedFilters(scheme: scheme),
+                                      _buildSelectedFilters(
+                                        filters: providerState.filters,
+                                        scheme: scheme,
+                                      ),
                                     ],
 
                                     SizedBox(height: 24.h),
@@ -524,10 +507,7 @@ class _HealthProviderState extends ConsumerState<HealthProvider> {
                                                   BorderRadius.circular(30.r),
                                             ),
                                             child: Text(
-                                              providerState
-                                                  .filteredProviders
-                                                  .length
-                                                  .toString(),
+                                              '${providerState.total}',
                                               style: TextStyle(
                                                 fontSize: 10.sp,
                                                 fontWeight: FontWeight.w700,
@@ -565,14 +545,6 @@ class _HealthProviderState extends ConsumerState<HealthProvider> {
         ),
       ),
     );
-  }
-
-  bool get _hasSelectedFilters {
-    final plan = _selectedPlanVariant ?? 'My Active Plan';
-
-    final tier = _selectedTier ?? 'All Tiers';
-
-    return plan != 'My Active Plan' || tier != 'All Tiers';
   }
 
   // ============================================================
@@ -963,11 +935,7 @@ class _HealthProviderState extends ConsumerState<HealthProvider> {
   // SEARCH
   // ============================================================
 
-  Widget _buildSearchBar({
-    required ColorScheme scheme,
-    required bool isDark,
-    required String activePlan,
-  }) {
+  Widget _buildSearchBar({required ColorScheme scheme, required bool isDark}) {
     return Container(
       height: 52.h,
       decoration: BoxDecoration(
@@ -1018,9 +986,7 @@ class _HealthProviderState extends ConsumerState<HealthProvider> {
                 ),
 
               IconButton(
-                onPressed: () {
-                  _openFilter(activePlan: activePlan);
-                },
+                onPressed: _openFilter,
                 icon: Container(
                   width: 32.r,
                   height: 32.r,
@@ -1120,42 +1086,40 @@ class _HealthProviderState extends ConsumerState<HealthProvider> {
   // SELECTED FILTERS
   // ============================================================
 
-  Widget _buildSelectedFilters({required ColorScheme scheme}) {
-    final plan = _selectedPlanVariant ?? 'My Active Plan';
+  Widget _buildSelectedFilters({
+    required ProviderFilters filters,
+    required ColorScheme scheme,
+  }) {
+    final tier = filters.tier;
+    final type = filters.type;
+    final region = filters.state;
 
-    final tier = _selectedTier ?? 'All Tiers';
-
-    return SizedBox(
-      height: 34.h,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        children: [
-          if (plan != 'My Active Plan')
-            _buildFilterPill(
-              label: plan,
-              scheme: scheme,
-              onRemove: () {
-                setState(() {
-                  _selectedPlanVariant = 'My Active Plan';
-                });
-              },
-            ),
-
-          if (plan != 'My Active Plan' && tier != 'All Tiers')
-            SizedBox(width: 8.w),
-
-          if (tier != 'All Tiers')
-            _buildFilterPill(
-              label: tier,
-              scheme: scheme,
-              onRemove: () {
-                setState(() {
-                  _selectedTier = 'All Tiers';
-                });
-              },
-            ),
-        ],
-      ),
+    return Wrap(
+      spacing: 8.w,
+      runSpacing: 8.h,
+      children: [
+        if (tier != null)
+          _buildFilterPill(
+            label: 'Tier $tier',
+            scheme: scheme,
+            onRemove: () =>
+                _applyFilters(ProviderFilters(type: type, state: region)),
+          ),
+        if (type != null)
+          _buildFilterPill(
+            label: type,
+            scheme: scheme,
+            onRemove: () =>
+                _applyFilters(ProviderFilters(tier: tier, state: region)),
+          ),
+        if (region != null)
+          _buildFilterPill(
+            label: region,
+            scheme: scheme,
+            onRemove: () =>
+                _applyFilters(ProviderFilters(tier: tier, type: type)),
+          ),
+      ],
     );
   }
 
@@ -1222,30 +1186,63 @@ class _HealthProviderState extends ConsumerState<HealthProvider> {
       );
     }
 
-    if (state.filteredProviders.isEmpty) {
-      return _buildEmptyState(scheme: scheme, activePlan: activePlan);
+    if (state.error != null) {
+      return _buildNotice(
+        scheme: scheme,
+        icon: Icons.wifi_off_rounded,
+        title: 'Unable to load providers',
+        message: 'Please check your connection and try again.',
+        action: 'Try again',
+        onAction: ref.read(providerNotifierProvider.notifier).refresh,
+      );
     }
 
-    return ListView.separated(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: state.filteredProviders.length,
-      separatorBuilder: (context, index) {
-        return SizedBox(height: 12.h);
-      },
-      itemBuilder: (context, index) {
-        final provider = state.filteredProviders[index];
+    if (state.providers.isEmpty) {
+      final searching = state.searchQuery.isNotEmpty || !state.filters.isEmpty;
+      return _buildNotice(
+        scheme: scheme,
+        icon: Icons.local_hospital_outlined,
+        title: 'No providers found',
+        message: searching
+            ? 'Nothing in your plan matches this search. Try fewer filters or another name.'
+            : state.response?.message ??
+                  'No providers are listed for $activePlan yet. Please contact Oceanic Health to find one.',
+        action: searching ? 'Clear search and filters' : null,
+        onAction: _clearAll,
+      );
+    }
 
-        return _buildProviderCard(
-          providerName: provider.name,
-          address: provider.address,
-          city: provider.city,
-          activePlan: activePlan,
-          scheme: scheme,
-          isDark: isDark,
-        );
-      },
+    return Column(
+      children: [
+        ListView.separated(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          padding: EdgeInsets.zero,
+          itemCount: state.providers.length,
+          separatorBuilder: (context, index) => SizedBox(height: 12.h),
+          itemBuilder: (context, index) => _buildProviderCard(
+            provider: state.providers[index],
+            scheme: scheme,
+            isDark: isDark,
+          ),
+        ),
+        if (state.hasMore) ...[
+          SizedBox(height: 16.h),
+          TextButton(
+            onPressed: state.isLoadingMore
+                ? null
+                : ref.read(providerNotifierProvider.notifier).loadMore,
+            child: Text(state.isLoadingMore ? 'Loading...' : 'Show more'),
+          ),
+        ],
+      ],
     );
+  }
+
+  void _clearAll() {
+    _searchController.clear();
+    setState(() {});
+    ref.read(providerNotifierProvider.notifier).clearAll();
   }
 
   // ============================================================
@@ -1253,13 +1250,16 @@ class _HealthProviderState extends ConsumerState<HealthProvider> {
   // ============================================================
 
   Widget _buildProviderCard({
-    required String providerName,
-    required String? address,
-    required String? city,
-    required String activePlan,
+    required ProviderModel provider,
     required ColorScheme scheme,
     required bool isDark,
   }) {
+    final address = provider.address;
+    final details = [
+      provider.category,
+      provider.location,
+    ].whereType<String>().where((e) => e.isNotEmpty).join('  •  ');
+
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -1311,7 +1311,7 @@ class _HealthProviderState extends ConsumerState<HealthProvider> {
                       children: [
                         Expanded(
                           child: Text(
-                            providerName,
+                            provider.name,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -1346,7 +1346,9 @@ class _HealthProviderState extends ConsumerState<HealthProvider> {
                               SizedBox(width: 4.w),
 
                               Text(
-                                'Network',
+                                provider.tier == null
+                                    ? 'Network'
+                                    : 'Tier ${provider.tier}',
                                 style: TextStyle(
                                   fontSize: 8.5.sp,
                                   fontWeight: FontWeight.w700,
@@ -1389,7 +1391,7 @@ class _HealthProviderState extends ConsumerState<HealthProvider> {
                       ),
                     ],
 
-                    if (city != null && city.trim().isNotEmpty) ...[
+                    if (details.isNotEmpty) ...[
                       SizedBox(height: 7.h),
 
                       Container(
@@ -1402,7 +1404,7 @@ class _HealthProviderState extends ConsumerState<HealthProvider> {
                           borderRadius: BorderRadius.circular(10.r),
                         ),
                         child: Text(
-                          city,
+                          details,
                           style: TextStyle(
                             fontSize: 9.5.sp,
                             fontWeight: FontWeight.w600,
@@ -1433,9 +1435,13 @@ class _HealthProviderState extends ConsumerState<HealthProvider> {
   // EMPTY
   // ============================================================
 
-  Widget _buildEmptyState({
+  Widget _buildNotice({
     required ColorScheme scheme,
-    required String activePlan,
+    required IconData icon,
+    required String title,
+    required String message,
+    required String? action,
+    required VoidCallback onAction,
   }) {
     return Container(
       width: double.infinity,
@@ -1453,17 +1459,13 @@ class _HealthProviderState extends ConsumerState<HealthProvider> {
               color: scheme.primary.withValues(alpha: 0.08),
               shape: BoxShape.circle,
             ),
-            child: Icon(
-              Icons.local_hospital_outlined,
-              size: 29.r,
-              color: scheme.primary,
-            ),
+            child: Icon(icon, size: 29.r, color: scheme.primary),
           ),
 
           SizedBox(height: 16.h),
 
           Text(
-            'No providers found',
+            title,
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 15.sp,
@@ -1475,9 +1477,7 @@ class _HealthProviderState extends ConsumerState<HealthProvider> {
           SizedBox(height: 6.h),
 
           Text(
-            _searchController.text.trim().isNotEmpty
-                ? 'Try a different hospital, clinic or location.'
-                : 'No provider results are currently available for $activePlan.',
+            message,
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 11.5.sp,
@@ -1486,13 +1486,13 @@ class _HealthProviderState extends ConsumerState<HealthProvider> {
             ),
           ),
 
-          if (_searchController.text.trim().isNotEmpty) ...[
+          if (action != null) ...[
             SizedBox(height: 16.h),
 
             TextButton(
-              onPressed: _clearSearch,
+              onPressed: onAction,
               child: Text(
-                'Clear search',
+                action,
                 style: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.w600),
               ),
             ),

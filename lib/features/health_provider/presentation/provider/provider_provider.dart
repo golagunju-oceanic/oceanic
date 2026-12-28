@@ -4,36 +4,20 @@ import 'package:oceanic/features/health_provider/domain/usecase/provider_usecase
 import 'package:oceanic/features/health_provider/presentation/state/provider_state.dart';
 
 import '../../../../core/provider/core_provider.dart';
-
 import '../../data/datasource/provider_remote_datasource.dart';
-
-
 import '../viewmodel/provider_view_model.dart';
 
-final providerRemoteDatasourceProvider =
-    Provider(
-  (ref) => ProviderRemoteDatasource(
-    ref.read(apiClientProvider),
-  ),
+final providerRemoteDatasourceProvider = Provider<ProviderRemoteDatasource>(
+  (ref) => ProviderRemoteDatasource(ref.read(apiClientProvider)),
 );
 
-final providerRepositoryProvider =
-    Provider(
-  (ref) => ProviderRepositoryImpl(
-    ref.read(providerRemoteDatasourceProvider),
-  ),
+final providerRepositoryProvider = Provider<ProviderRepositoryImpl>(
+  (ref) => ProviderRepositoryImpl(ref.read(providerRemoteDatasourceProvider)),
 );
 
-final getProvidersUseCaseProvider =
-    Provider(
-  (ref) => GetProvidersUseCase(
-    ref.read(providerRepositoryProvider),
-  ),
+final getProvidersUseCaseProvider = Provider<GetProvidersUseCase>(
+  (ref) => GetProvidersUseCase(ref.read(providerRepositoryProvider)),
 );
 
 final providerNotifierProvider =
-    NotifierProvider<
-        ProviderViewModel,
-        ProviderState>(
-  ProviderViewModel.new,
-);
+    NotifierProvider<ProviderViewModel, ProviderState>(ProviderViewModel.new);

@@ -1,5 +1,5 @@
-import 'package:oceanic/features/health_provider/data/model/provider_model.dart';
-
+import 'package:oceanic/features/health_provider/data/model/provider_filters.dart';
+import 'package:oceanic/features/health_provider/data/model/provider_response.dart';
 import 'package:oceanic/features/health_provider/data/repository/provider_repository.dart';
 
 class GetProvidersUseCase {
@@ -7,7 +7,15 @@ class GetProvidersUseCase {
 
   final ProviderRepository _repository;
 
-  Future<List<ProviderModel>> call({String? search}) {
-    return _repository.getProviders(search: search);
+  Future<ProviderResponse> call({
+    String search = '',
+    ProviderFilters filters = const ProviderFilters(),
+    int page = 1,
+  }) {
+    return _repository.getProviders(
+      search: search,
+      filters: filters,
+      page: page,
+    );
   }
 }
