@@ -71,6 +71,7 @@ dependencies:
   hive_ce: ^2.25.0
   hive_ce_flutter: ^2.3.4
   wakelock_plus: ^1.8.0
+  flutter_callkit_incoming: 3.1.6
     
 
 flutter_launcher_icons:

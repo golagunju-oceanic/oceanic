@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:oceanic/data/models/states.dart';
 import 'package:oceanic/features/reimbursement/Presentation/provider/reimbursement_provider.dart';
 import 'package:oceanic/presentation/widgets/drawer.dart';
 import 'package:oceanic/presentation/widgets/feedbsck_modal.dart';
 import 'package:oceanic/presentation/widgets/floating_app_bar.dart';
 import 'package:oceanic/features/reimbursement/Presentation/state/reimbursement_state.dart';
+import 'package:oceanic/features/reimbursement/Presentation/widgets/claim_documents.dart';
 import 'package:oceanic/features/reimbursement/data/models/submit_reimbursement_request.dart';
 
 class ReimbursementScreen extends ConsumerStatefulWidget {
@@ -62,9 +62,11 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
     'Maternity',
   ];
 
-  // Single document, matches SubmitReimbursementRequest.documentPath
-  String? _documentPath;
-  String? _documentFileName;
+  List<ClaimDocument> _documents = [];
+
+  /// Sent once. The form stays open behind the success message, and must not
+  /// be able to send the same claim again.
+  bool _isSubmitted = false;
 
   @override
   void dispose() {
@@ -94,6 +96,9 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
       if (!_codeFormKey.currentState!.validate()) return;
     } else if (_currentStep == 2) {
       if (!_claimFormKey.currentState!.validate()) return;
+    } else if (_currentStep == 3 && _documents.isEmpty) {
+      _showLocalError('Attach at least one receipt or prescription');
+      return;
     }
 
     if (_currentStep < 4) {
@@ -140,32 +145,24 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Future<void> _pickDocument() async {
-    final file = await FilePicker.pickFile(
-      type: FileType.custom,
-      allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
-    );
-
-    if (file == null || !mounted) {
-      return;
+  static String? _validateAmount(String? value) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) return 'Enter claim amount';
+    if (!RegExp(r'^\d{1,10}(\.\d{1,2})?$').hasMatch(text)) {
+      return 'Use numbers only, without commas';
     }
-
-    if (file.path == null) {
-      _showLocalError('Unable to access the selected file.');
-      return;
-    }
-
-    setState(() {
-      _documentPath = file.path;
-      _documentFileName = file.name;
-    });
+    return double.parse(text) > 0 ? null : 'Amount must be more than 0';
   }
 
-  void _removeDocument() {
-    setState(() {
-      _documentPath = null;
-      _documentFileName = null;
-    });
+  /// The claim has no separate fields for the provider and location yet, so
+  /// they go in the notes. Otherwise the reviewer would never see them.
+  String get _notesForReviewer {
+    final comment = _commentController.text.trim();
+    return [
+      'Provider: ${_providerNameController.text.trim()}',
+      'Location: ${_selectedCity ?? '-'}, ${_selectedState ?? '-'}',
+      if (comment.isNotEmpty) comment,
+    ].join('\n');
   }
 
   Future<void> _confirmAndSubmit() async {
@@ -204,10 +201,10 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
   }
 
   void _submit() {
-    if (_documentPath == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Attach a receipt or prescription first')),
-      );
+    if (_isSubmitted) return;
+
+    if (_documents.isEmpty) {
+      _showLocalError('Attach at least one receipt or prescription');
       return;
     }
 
@@ -238,11 +235,9 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
 
       accountName: _accountNameController.text.trim(),
 
-      enrolleeNotes: _commentController.text.trim().isEmpty
-          ? null
-          : _commentController.text.trim(),
+      enrolleeNotes: _notesForReviewer,
 
-      documentPath: _documentPath!,
+      documentPaths: [for (final document in _documents) document.path],
 
       items: [
         ReimbursementItemRequest(
@@ -270,13 +265,6 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
       ],
     );
 
-    debugPrint('=========== UI REQUEST ===========');
-    debugPrint('code: ${request.reimbursementCode}');
-    debugPrint('claim type displayed: $_selectedClaimType');
-    debugPrint('service date sent: $serviceDate');
-    debugPrint('service id sent: 12');
-    debugPrint('==================================');
-
     ref
         .read(reimbursementViewModelProvider.notifier)
         .submitReimbursement(request);
@@ -298,11 +286,14 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
       previous,
       next,
     ) {
-      if (next.isSuccess && previous?.isSuccess != true) {
+      // Only when a request has just finished.
+      if (previous?.isLoading != true || next.isLoading) return;
+
+      if (next.isSuccess) {
+        setState(() => _isSubmitted = true);
         showHmoFeedbackModal(context);
       }
-      if (next.errorMessage != null &&
-          next.errorMessage != previous?.errorMessage) {
+      if (!next.isSuccess && next.errorMessage != null) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(next.errorMessage!),
@@ -409,7 +400,7 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
             'Healthcare Provider Name & Claim Amount',
             scheme,
           ),
-          _buildChecklistItem('One Receipt or Prescription (Max 5MB)', scheme),
+          _buildChecklistItem('Up to 5 Receipts or Prescriptions', scheme),
         ],
       ),
     );
@@ -473,7 +464,9 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
                   prefixIcon: Icons.numbers_outlined,
                   keyboardType: TextInputType.number,
                   validator: (v) =>
-                      (v == null || v.isEmpty) ? 'Enter account number' : null,
+                      RegExp(r'^\d{10}$').hasMatch(v?.trim() ?? '')
+                      ? null
+                      : 'Enter the 10-digit account number',
                 ),
                 const SizedBox(height: 16),
                 _buildLabel('Bank Name', scheme),
@@ -569,8 +562,7 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
-                  validator: (v) =>
-                      (v == null || v.isEmpty) ? 'Enter claim amount' : null,
+                  validator: _validateAmount,
                 ),
               ],
             ),
@@ -580,7 +572,7 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
     );
   }
 
-  // --- STEP 3: DOCUMENT (single file, matches API) ---
+  // --- STEP 3: DOCUMENTS (up to 5) ---
   Widget _buildDocumentStep(ColorScheme scheme) {
     return SingleChildScrollView(
       controller: _scrollController,
@@ -589,18 +581,20 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildSectionHeader(
-            'Supporting Document & Notes',
+            'Supporting Documents & Notes',
             Icons.description_outlined,
             scheme,
           ),
           _buildCardContainer(
             scheme,
             children: [
-              _buildLabel('Upload Receipt / Prescription', scheme),
+              _buildLabel('Receipts / Prescriptions', scheme),
               const SizedBox(height: 8),
-              _documentPath == null
-                  ? _buildUploadArea(scheme)
-                  : _buildDocumentChip(scheme),
+              ClaimDocuments(
+                documents: _documents,
+                onChanged: (documents) =>
+                    setState(() => _documents = documents),
+              ),
               const SizedBox(height: 16),
               _buildLabel('Comments / Additional Notes', scheme),
               _buildTextField(
@@ -609,45 +603,9 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
                 hint: 'Provide supplementary medical or payment context...',
                 prefixIcon: Icons.chat_bubble_outline_outlined,
                 maxLines: 4,
+                maxLength: 1500,
               ),
             ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDocumentChip(ColorScheme scheme) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: scheme.primary.withValues(alpha: 0.3)),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            Icons.insert_drive_file_outlined,
-            color: scheme.primary,
-            size: 20,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              _documentFileName ?? '',
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 13, color: scheme.onSurface),
-            ),
-          ),
-          IconButton(
-            icon: Icon(
-              Icons.close,
-              size: 18,
-              color: scheme.error.withValues(alpha: 0.7),
-            ),
-            onPressed: _removeDocument,
           ),
         ],
       ),
@@ -722,7 +680,11 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
           _buildCardContainer(
             scheme,
             children: [
-              _summaryRow(scheme, 'Attachment', _documentFileName ?? 'None'),
+              _summaryRow(
+                scheme,
+                'Documents',
+                _documents.map((document) => document.name).join('\n'),
+              ),
               _summaryRow(
                 scheme,
                 'Comments',
@@ -743,7 +705,7 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
     final stepTitles = [
       'Code & Bank',
       'Claim Details',
-      'Document',
+      'Documents',
       'Review & Submit',
     ];
     final formStepIndex = _currentStep - 1;
@@ -837,7 +799,7 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
             child: SizedBox(
               height: 50,
               child: ElevatedButton(
-                onPressed: isLoading
+                onPressed: isLoading || _isSubmitted
                     ? null
                     : (isSummary ? _confirmAndSubmit : _next),
                 style: ElevatedButton.styleFrom(
@@ -860,6 +822,8 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
                     : Text(
                         isIntro
                             ? 'I Have My Code'
+                            : _isSubmitted
+                            ? 'Submitted'
                             : (isSummary
                                   ? 'Submit Reimbursement'
                                   : 'Next Step'),
@@ -937,12 +901,14 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
     required IconData prefixIcon,
     TextInputType keyboardType = TextInputType.text,
     int maxLines = 1,
+    int? maxLength,
     String? Function(String?)? validator,
   }) {
     return TextFormField(
       controller: controller,
       keyboardType: keyboardType,
       maxLines: maxLines,
+      maxLength: maxLength,
       validator: validator,
       style: TextStyle(color: scheme.onSurface, fontSize: 14),
       decoration: InputDecoration(
@@ -1136,43 +1102,6 @@ class _ReimbursementScreenState extends ConsumerState<ReimbursementScreen> {
           ],
         );
       },
-    );
-  }
-
-  Widget _buildUploadArea(ColorScheme scheme) {
-    return GestureDetector(
-      onTap: _pickDocument,
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 22),
-        decoration: BoxDecoration(
-          color: scheme.primary.withValues(alpha: 0.05),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: scheme.primary.withValues(alpha: 0.3)),
-        ),
-        child: Column(
-          children: [
-            Icon(Icons.cloud_upload_outlined, color: scheme.primary, size: 32),
-            const SizedBox(height: 6),
-            Text(
-              'Tap to upload receipt',
-              style: TextStyle(
-                color: scheme.onSurface.withValues(alpha: 0.7),
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              'Supports PDF, JPG, PNG (Max 5MB)',
-              style: TextStyle(
-                color: scheme.onSurface.withValues(alpha: 0.4),
-                fontSize: 11,
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 

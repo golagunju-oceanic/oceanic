@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:oceanic/features/Telemedicine/data/datasource/call_notification_service.dart';
+import 'package:oceanic/features/Telemedicine/data/datasource/telemedicine_config.dart';
 import 'package:oceanic/features/Telemedicine/presentation/provider/telemedicine_booking_provider.dart';
 import 'package:oceanic/features/Telemedicine/presentation/screens/telemedicine_screen.dart';
+import 'package:oceanic/features/Telemedicine/presentation/telemedicine_push.dart';
 import 'package:oceanic/features/Telemedicine/presentation/widgets/consultation_alert_banner.dart';
 import 'package:oceanic/features/auth/data/models/user_models.dart';
 import 'package:oceanic/features/auth/presentations/provider/auth_provider.dart';
@@ -83,6 +85,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _initTelemedicineSocket();
+      TelemedicinePush.instance.homeReady();
 
       final user = ref.read(authProvider).user;
       final isDoctor = user?.role.toUpperCase() == 'DOCTOR';
@@ -111,29 +114,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
   }
 
-  Future<void> _initTelemedicineSocket() async {
-    final auth = ref.read(authProvider);
-    final user = auth.user;
-    final token = auth.token;
-    if (user == null) return;
+void _initTelemedicineSocket() {
+  final auth = ref.read(authProvider);
+  final user = auth.user;
+  final token = auth.token;
 
-    // CHANGE THIS LINE to how your app reads the saved login token.
-
-    if (!mounted) return;
-    if (token == null || token.isEmpty) {
-      debugPrint('❌ Telemedicine: no saved login token');
-      return;
-    }
-
-    final isDoctor = user.role.toUpperCase() == 'DOCTOR';
-
-    CallNotificationService.initSocket(
-      baseUrl: 'http://129.151.171.241:5000',
-      token: token,
-      role: isDoctor ? 'doctor' : 'member',
-      navigatorKey: navigatorKey,
-    );
+  if (user == null || token == null || token.isEmpty) {
+    debugPrint('⏳ Telemedicine: waiting for login');
+    return;
   }
+
+  CallNotificationService.initSocket(
+    baseUrl: telemedicineServerUrl,
+    token: token,
+    role: user.role.toUpperCase() == 'DOCTOR' ? 'doctor' : 'member',
+    navigatorKey: navigatorKey,
+  );
+}
 
   void _startBannerTimer() {
     _bannerTimer?.cancel();
