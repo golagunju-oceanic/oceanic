@@ -2,14 +2,34 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import 'package:package_info_plus/package_info_plus.dart';
+
+import 'package:oceanic/core/constants/app_info.dart';
+import 'package:oceanic/features/Telemedicine/presentation/screens/telemedicine_screen.dart';
 import 'package:oceanic/features/auth/presentations/provider/auth_provider.dart';
-import 'package:oceanic/features/auth/presentations/screen/auth_screen.dart';
+import 'package:oceanic/features/authorization/presentation/view/authorization_screen.dart';
+import 'package:oceanic/features/health_provider/presentation/views/health_provider.dart';
 import 'package:oceanic/features/policy/presentation/provider/policy_provider.dart';
-import 'package:oceanic/presentation/features/home/view/Profile.dart';
+import 'package:oceanic/features/policy/presentation/view/policy_details.dart';
+import 'package:oceanic/presentation/features/home/view/help_support.dart';
+import 'package:oceanic/presentation/features/home/view/profile.dart';
+import 'package:oceanic/presentation/features/home/view/reimbursement.dart';
 import 'package:oceanic/presentation/features/home/view/settings.dart';
+import 'package:oceanic/presentation/widgets/app_actions.dart';
+
+final _version = PackageInfo.fromPlatform();
 
 class CustomDrawer extends ConsumerWidget {
   const CustomDrawer({super.key});
+
+  /// Closes the menu, goes back to Home, then opens the page. So Back always
+  /// returns to Home, however many menu items were opened one after another.
+  void _open(BuildContext context, Widget page) {
+    final navigator = Navigator.of(context);
+    navigator.pop();
+    navigator.popUntil((route) => route.isFirst);
+    navigator.push(MaterialPageRoute<void>(builder: (_) => page));
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -36,11 +56,9 @@ class CustomDrawer extends ConsumerWidget {
         ? user!.email!
         : 'Oceanic Health';
 
-    final plan = card?.planVariant.trim().isNotEmpty == true
-        ? card!.planVariant.toUpperCase()
-        : 'MEMBER';
+    final plan = card?.displayPlanName ?? 'MEMBER';
 
-    final photo = card?.photo;
+    final photo = card?.displayPhotoUrl;
 
     return Drawer(
       width: MediaQuery.sizeOf(context).width * 0.88,
@@ -87,16 +105,7 @@ class CustomDrawer extends ConsumerWidget {
                     subtitle: 'View your member profile',
                     scheme: scheme,
                     isDark: isDark,
-                    onTap: () {
-                      Navigator.pop(context);
-
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const ProfileScreen(),
-                        ),
-                      );
-                    },
+                    onTap: () => _open(context, const ProfileScreen()),
                   ),
 
                   _buildDrawerItem(
@@ -105,31 +114,34 @@ class CustomDrawer extends ConsumerWidget {
                     subtitle: 'View plan details & limits',
                     scheme: scheme,
                     isDark: isDark,
-                    onTap: () {
-                      Navigator.pop(context);
-                    },
+                    onTap: () => _open(context, const PolicyDetailsScreen()),
+                  ),
+
+                  _buildDrawerItem(
+                    icon: Icons.fact_check_outlined,
+                    title: 'Authorizations',
+                    subtitle: 'Track your approvals',
+                    scheme: scheme,
+                    isDark: isDark,
+                    onTap: () => _open(context, const AuthorizationScreen()),
                   ),
 
                   _buildDrawerItem(
                     icon: Icons.receipt_long_outlined,
-                    title: 'Claims & Authorizations',
-                    subtitle: 'Track approvals & refunds',
+                    title: 'Reimbursements',
+                    subtitle: 'Claim money back',
                     scheme: scheme,
                     isDark: isDark,
-                    onTap: () {
-                      Navigator.pop(context);
-                    },
+                    onTap: () => _open(context, const ReimbursementScreen()),
                   ),
 
                   _buildDrawerItem(
                     icon: Icons.local_hospital_outlined,
                     title: 'Find Healthcare Provider',
-                    subtitle: 'Hospitals & clinics near you',
+                    subtitle: 'Hospitals & clinics on your plan',
                     scheme: scheme,
                     isDark: isDark,
-                    onTap: () {
-                      Navigator.pop(context);
-                    },
+                    onTap: () => _open(context, const HealthProvider()),
                   ),
 
                   _buildDrawerItem(
@@ -138,9 +150,7 @@ class CustomDrawer extends ConsumerWidget {
                     subtitle: 'Speak with a doctor online',
                     scheme: scheme,
                     isDark: isDark,
-                    onTap: () {
-                      Navigator.pop(context);
-                    },
+                    onTap: () => _open(context, const TelemedicineHubScreen()),
                   ),
 
                   Padding(
@@ -166,9 +176,14 @@ class CustomDrawer extends ConsumerWidget {
                     isDark: isDark,
                     accentColor: scheme.secondary,
                     onTap: () {
-                      Navigator.pop(context);
-
-                      _showEmergencyBottomSheet(context, scheme, isDark);
+                      final navigator = Navigator.of(context);
+                      navigator.pop();
+                      // The menu is closing, so use the page underneath it.
+                      _showEmergencyBottomSheet(
+                        navigator.context,
+                        scheme,
+                        isDark,
+                      );
                     },
                   ),
 
@@ -178,9 +193,7 @@ class CustomDrawer extends ConsumerWidget {
                     subtitle: 'Get help and answers',
                     scheme: scheme,
                     isDark: isDark,
-                    onTap: () {
-                      Navigator.pop(context);
-                    },
+                    onTap: () => _open(context, const HelpSupportScreen()),
                   ),
 
                   _buildDrawerItem(
@@ -189,14 +202,7 @@ class CustomDrawer extends ConsumerWidget {
                     subtitle: 'Manage app preferences',
                     scheme: scheme,
                     isDark: isDark,
-                    onTap: () {
-                      Navigator.pop(context);
-
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => SettingsPage()),
-                      );
-                    },
+                    onTap: () => _open(context, const SettingsPage()),
                   ),
                 ],
               ),
@@ -208,7 +214,7 @@ class CustomDrawer extends ConsumerWidget {
             Padding(
               padding: EdgeInsets.fromLTRB(12.w, 0, 12.w, 8.h),
               child: _buildLogoutTile(
-                context: context,
+                onTap: () => confirmLogout(context, ref),
                 scheme: scheme,
                 isDark: isDark,
               ),
@@ -216,12 +222,17 @@ class CustomDrawer extends ConsumerWidget {
 
             Padding(
               padding: EdgeInsets.only(bottom: 13.h),
-              child: Text(
-                'Oceanic Health • v1.0.0',
-                style: TextStyle(
-                  fontSize: 9.5.sp,
-                  fontWeight: FontWeight.w500,
-                  color: scheme.onSurface.withValues(alpha: 0.33),
+              child: FutureBuilder<PackageInfo>(
+                future: _version,
+                builder: (context, snapshot) => Text(
+                  snapshot.hasData
+                      ? 'Oceanic Health • v${snapshot.data!.version}'
+                      : 'Oceanic Health',
+                  style: TextStyle(
+                    fontSize: 9.5.sp,
+                    fontWeight: FontWeight.w500,
+                    color: scheme.onSurface.withValues(alpha: 0.33),
+                  ),
                 ),
               ),
             ),
@@ -589,20 +600,14 @@ class CustomDrawer extends ConsumerWidget {
   // ============================================================
 
   Widget _buildLogoutTile({
-    required BuildContext context,
+    required VoidCallback onTap,
     required ColorScheme scheme,
     required bool isDark,
   }) {
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        onTap: () {
-          Navigator.pop(context);
-
-          Navigator.of(context).pushReplacement(
-            MaterialPageRoute(builder: (_) => const AuthScreen()),
-          );
-        },
+        onTap: onTap,
         borderRadius: BorderRadius.circular(17.r),
         child: Container(
           width: double.infinity,
@@ -765,7 +770,8 @@ class CustomDrawer extends ConsumerWidget {
 
                   _emergencyNumberTile(
                     title: '24/7 Call Center Desk',
-                    contact: '02013300300',
+                    contact: kSupportPhone,
+                    onTap: () => callNumber(context, kSupportPhone),
                     icon: Icons.support_agent_rounded,
                     scheme: scheme,
                     isDark: isDark,
@@ -775,7 +781,8 @@ class CustomDrawer extends ConsumerWidget {
 
                   _emergencyNumberTile(
                     title: 'Emergency Approvals',
-                    contact: '02013300301',
+                    contact: kApprovalsPhone,
+                    onTap: () => callNumber(context, kApprovalsPhone),
                     icon: Icons.verified_user_outlined,
                     scheme: scheme,
                     isDark: isDark,
@@ -785,7 +792,8 @@ class CustomDrawer extends ConsumerWidget {
 
                   _emergencyNumberTile(
                     title: 'Email Support',
-                    contact: 'hmo@oceanichealthng.com',
+                    contact: kSupportEmail,
+                    onTap: () => emailSupport(context, subject: 'Help'),
                     icon: Icons.email_outlined,
                     scheme: scheme,
                     isDark: isDark,
@@ -806,9 +814,13 @@ class CustomDrawer extends ConsumerWidget {
     required IconData icon,
     required ColorScheme scheme,
     required bool isDark,
+    required VoidCallback onTap,
     bool showCallIcon = true,
   }) {
-    return Container(
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(17.r),
+      child: Container(
       width: double.infinity,
       padding: EdgeInsets.all(13.r),
       decoration: BoxDecoration(
@@ -871,6 +883,7 @@ class CustomDrawer extends ConsumerWidget {
               ),
             ),
         ],
+      ),
       ),
     );
   }

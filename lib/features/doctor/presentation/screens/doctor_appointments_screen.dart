@@ -13,6 +13,7 @@ import 'package:oceanic/features/auth/presentations/screen/auth_screen.dart';
 import 'package:oceanic/features/doctor/data/model/doctor_model.dart';
 import 'package:oceanic/features/doctor/presentation/providers/doctor_providers.dart';
 import 'package:oceanic/features/doctor/presentation/viewmodel/doctor_viewmodel.dart';
+import 'package:oceanic/presentation/widgets/change_password_sheet.dart';
 
 class DoctorAppointmentsScreen extends ConsumerStatefulWidget {
   const DoctorAppointmentsScreen({super.key});
@@ -1359,7 +1360,10 @@ class _DoctorDrawer extends ConsumerWidget {
               style: const TextStyle(fontWeight: FontWeight.bold),
             ),
             accountEmail: Text(
-              "${vm.profile?.specialty ?? 'Cardiology'} • ${vm.profile?.doctorId ?? 'DOC-0002'}",
+              [
+                vm.profile?.specialty,
+                vm.profile?.doctorId,
+              ].whereType<String>().join(' • '),
             ),
           ),
           ListTile(
@@ -1412,6 +1416,18 @@ class _DoctorDrawer extends ConsumerWidget {
             onTap: () {
               Navigator.pop(context);
               vm.setTabIndex(4);
+            },
+          ),
+          ListTile(
+            leading: Icon(Icons.lock_outline, color: scheme.onSurface),
+            title: Text(
+              "Change password",
+              style: TextStyle(color: scheme.onSurface),
+            ),
+            onTap: () {
+              final navigator = Navigator.of(context);
+              navigator.pop();
+              showChangePasswordSheet(navigator.context);
             },
           ),
           const Divider(),

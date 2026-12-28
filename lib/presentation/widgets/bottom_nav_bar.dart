@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import 'package:oceanic/features/dashboard/presentation/pages/dashboard_page.dart';
-import 'package:oceanic/presentation/features/home/view/Profile.dart';
+import 'package:oceanic/presentation/features/home/view/profile.dart';
 import 'package:oceanic/presentation/features/home/view/reimbursement.dart';
 
 class CustomBottomNavBar extends StatefulWidget {

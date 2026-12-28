@@ -118,8 +118,10 @@ class AuthViewModel extends Notifier<AuthState> {
       // Save token to secure storage so dioProvider reads it on all subsequent requests
       final storage = ref.read(secureStorageProvider);
       await storage.write(key: 'token', value: response.token);
-      await storage.write(key: 'bio_identifier', value: request.identifier);
-      await storage.write(key: 'bio_password', value: request.password);
+      if (await isBiometricLoginOn()) {
+        await storage.write(key: 'bio_identifier', value: request.identifier);
+        await storage.write(key: 'bio_password', value: request.password);
+      }
 
       state = state.copyWith(
         isLoading: false,
@@ -229,6 +231,30 @@ class AuthViewModel extends Notifier<AuthState> {
     ref.invalidate(telemedicineBookingViewModelProvider);
   }
 
+  // On unless the person has turned it off in Settings.
+  Future<bool> isBiometricLoginOn() async =>
+      await ref.read(secureStorageProvider).read(key: 'bio_off') != 'true';
+
+  /// Turning it off erases the saved sign-in details from this phone.
+  Future<void> setBiometricLogin(bool isOn) async {
+    final storage = ref.read(secureStorageProvider);
+    if (isOn) {
+      await storage.delete(key: 'bio_off');
+      return;
+    }
+    await storage.write(key: 'bio_off', value: 'true');
+    await storage.delete(key: 'bio_identifier');
+    await storage.delete(key: 'bio_password');
+  }
+
+  /// Keeps fingerprint sign-in working after the password is changed.
+  Future<void> updateBiometricPassword(String password) async {
+    final storage = ref.read(secureStorageProvider);
+    if (await storage.read(key: 'bio_password') != null) {
+      await storage.write(key: 'bio_password', value: password);
+    }
+  }
+
   Future<bool> canUseBiometrics() async {
     try {
       final isSupported = await _localAuth.isDeviceSupported();
@@ -263,7 +289,7 @@ class AuthViewModel extends Notifier<AuthState> {
           savedPassword.isEmpty) {
         state = state.copyWith(
           error:
-              'Please log in once with your ID and password to enable biometric sign-in.',
+              'Sign in with your password first. Biometric sign-in must also be on in Settings.',
         );
         return false;
       }
