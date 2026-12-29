@@ -4,8 +4,10 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/models/login_request.dart';
+import '../../data/models/user_models.dart';
 import '../provider/auth_provider.dart';
 import '../state/auth_state.dart';
+import 'package:oceanic/core/session_cleanup.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:oceanic/features/Telemedicine/data/datasource/call_notification_service.dart';
 import 'package:oceanic/features/Telemedicine/data/datasource/call_ringer.dart';
@@ -41,6 +43,8 @@ class AuthViewModel extends Notifier<AuthState> {
     final user = state.user;
     final token = state.token;
     if (user == null || token == null || token.isEmpty) return;
+    // The server refuses calls and chat until they choose their own password.
+    if (user.mustChangePassword) return;
 
     CallNotificationService.initSocket(
       baseUrl: telemedicineServerUrl,
@@ -114,6 +118,10 @@ class AuthViewModel extends Notifier<AuthState> {
     try {
       final loginUseCase = ref.read(loginUseCaseProvider);
       final response = await loginUseCase(request);
+
+      // Someone else may have used this phone before.
+      await clearSavedData();
+      clearScreens();
 
       // Save token to secure storage so dioProvider reads it on all subsequent requests
       final storage = ref.read(secureStorageProvider);
@@ -225,10 +233,36 @@ class AuthViewModel extends Notifier<AuthState> {
     await storage.delete(key: 'token');
 
     state = const AuthState();
+    await clearSavedData();
 
     // Clears the last person's messages and appointments from memory.
     ref.invalidate(telemedicineViewModelProvider);
     ref.invalidate(telemedicineBookingViewModelProvider);
+  }
+
+  /// After changing the password: the old login has stopped working, so carry
+  /// on with the new one instead of making them sign in again.
+  Future<void> useNewLogin(String token) async {
+    await ref.read(secureStorageProvider).write(key: 'token', value: token);
+
+    final user = state.user;
+    state = state.copyWith(
+      token: token,
+      user: user != null && user.mustChangePassword
+          ? UserModel.fromJson({...user.toJson(), 'mustChangePassword': false})
+          : user,
+    );
+
+    // The server forgot every phone, so register this one again.
+    try {
+      await ref
+          .read(notificationDeviceServiceProvider)
+          .stop()
+          .timeout(const Duration(seconds: 5));
+    } catch (_) {
+      // It is already gone from the server.
+    }
+    _connectTelemedicine();
   }
 
   // On unless the person has turned it off in Settings.

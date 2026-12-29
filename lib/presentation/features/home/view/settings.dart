@@ -6,6 +6,7 @@ import 'package:oceanic/core/constants/app_info.dart';
 import 'package:oceanic/features/auth/presentations/provider/auth_provider.dart';
 import 'package:oceanic/features/notifications/domain/entities/notification_preferences.dart';
 import 'package:oceanic/features/notifications/presentation/providers/notification_preferences_provider.dart';
+import 'package:oceanic/presentation/features/home/view/about_app.dart';
 import 'package:oceanic/presentation/features/home/view/delete_profile.dart';
 import 'package:oceanic/presentation/features/home/view/help_support.dart';
 import 'package:oceanic/presentation/features/home/view/profile.dart';
@@ -348,14 +349,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                       label: 'Terms of use',
                       onTap: () => openWebPage(context, kTermsUrl),
                     ),
-                    const _Divider(),
-                    _SettingsTile(
-                      icon: CupertinoIcons.info_circle_fill,
-                      iconBg: primaryBg,
-                      iconColor: scheme.primary,
-                      label: 'Open source licences',
-                      onTap: () => showLicensePage(context: context),
-                    ),
                   ],
                 ),
 
@@ -413,6 +406,21 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                         style: TextStyle(
                           fontSize: 11,
                           color: scheme.onSurface.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) => const AboutAppPage(),
+                          ),
+                        ),
+                        child: Text(
+                          'About this app',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: scheme.onSurface.withValues(alpha: 0.6),
+                          ),
                         ),
                       ),
                     ],

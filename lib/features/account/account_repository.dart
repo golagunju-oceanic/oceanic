@@ -14,22 +14,26 @@ class AccountRepository {
 
   final ApiClient _apiClient;
 
-  Future<void> changePassword({
+  /// Returns a new login for this phone. Every other phone is signed out.
+  Future<String> changePassword({
     required String currentPassword,
     required String newPassword,
-  }) => _post('/auth/change-password', {
-    'currentPassword': currentPassword,
-    'newPassword': newPassword,
-  });
+  }) async {
+    final response = await _post('/auth/change-password', {
+      'currentPassword': currentPassword,
+      'newPassword': newPassword,
+    });
+    return response.data['data']['token'] as String;
+  }
 
   Future<void> deleteAccount({
     required String password,
     required String reason,
   }) => _post('/account/delete', {'password': password, 'reason': reason});
 
-  Future<void> _post(String path, Map<String, dynamic> body) async {
+  Future<Response<dynamic>> _post(String path, Map<String, dynamic> body) async {
     try {
-      await _apiClient.post(path, body: body);
+      return await _apiClient.post(path, body: body);
     } on DioException catch (error) {
       throw NetworkException.fromDio(error);
     }

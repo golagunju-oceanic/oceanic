@@ -11,6 +11,9 @@ class UserModel {
   final String? profilePicture;
   final String? verifyUrl;
   final bool isDoctorUser;
+
+  /// A doctor still using the temporary password from the admin dashboard.
+  final bool mustChangePassword;
   final PlanModel? plan;
 
   // Doctor fields
@@ -29,6 +32,7 @@ class UserModel {
     this.profilePicture,
     this.verifyUrl,
     this.isDoctorUser = false,
+    this.mustChangePassword = false,
     this.plan,
     this.doctorId,
     this.fullName,
@@ -62,6 +66,7 @@ class UserModel {
       verifyUrl:
           json['verifyUrl']?.toString() ?? json['verify_url']?.toString(),
       isDoctorUser: json['isDoctor'] == true,
+      mustChangePassword: json['mustChangePassword'] == true,
       plan: parsedPlan,
 
       // Doctor fields (if present)
@@ -83,6 +88,7 @@ class UserModel {
       'profilePicture': profilePicture,
       'verifyUrl': verifyUrl,
       'isDoctor': isDoctorUser,
+      'mustChangePassword': mustChangePassword,
       'plan': plan?.toJson(),
       'doctorId': doctorId,
       'fullName': fullName,

@@ -10,8 +10,10 @@ import 'package:oceanic/features/Telemedicine/presentation/screens/chat_screen.d
 import 'package:oceanic/features/Telemedicine/presentation/screens/connected_call_screen.dart';
 import 'package:oceanic/features/auth/presentations/provider/auth_provider.dart';
 import 'package:oceanic/features/auth/presentations/screen/auth_screen.dart';
+import 'package:oceanic/features/auth/presentations/state/auth_state.dart';
 import 'package:oceanic/features/doctor/data/model/doctor_model.dart';
 import 'package:oceanic/features/doctor/presentation/providers/doctor_providers.dart';
+import 'package:oceanic/features/doctor/presentation/screens/temporary_password_screen.dart';
 import 'package:oceanic/features/doctor/presentation/viewmodel/doctor_viewmodel.dart';
 import 'package:oceanic/presentation/widgets/change_password_sheet.dart';
 
@@ -33,6 +35,7 @@ class _DoctorAppointmentsScreenState
 
     // 1. Load initial dashboard data on launch
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _mustChangePassword(ref.read(authProvider))) return;
       ref.read(doctorViewModelProvider).loadDashboard();
     });
 
@@ -49,6 +52,9 @@ class _DoctorAppointmentsScreenState
       }
     });
   }
+
+  static bool _mustChangePassword(AuthState auth) =>
+      auth.user?.mustChangePassword ?? false;
 
   // --- Actions ---
 
@@ -223,6 +229,16 @@ class _DoctorAppointmentsScreenState
     final scheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final vm = ref.watch(doctorViewModelProvider);
+
+    // Every way into the doctor's side comes through this screen.
+    ref.listen(authProvider.select(_mustChangePassword), (wasNeeded, isNeeded) {
+      if (wasNeeded == true && !isNeeded) {
+        ref.read(doctorViewModelProvider).loadDashboard();
+      }
+    });
+    if (ref.watch(authProvider.select(_mustChangePassword))) {
+      return TemporaryPasswordScreen(onLogout: () => _confirmLogout(context));
+    }
 
     // 5 Dedicated Tabs
     final pages = [

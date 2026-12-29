@@ -12,7 +12,18 @@ Future<void> showChangePasswordSheet(BuildContext context) async {
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
-    builder: (_) => const _ChangePasswordSheet(),
+    builder: (sheetContext) => SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        20,
+        20,
+        MediaQuery.of(sheetContext).viewInsets.bottom + 24,
+      ),
+      child: ChangePasswordForm(
+        title: 'Change password',
+        onChanged: () => Navigator.pop(sheetContext, true),
+      ),
+    ),
   );
   if (changed == true) {
     messenger.showSnackBar(
@@ -21,15 +32,23 @@ Future<void> showChangePasswordSheet(BuildContext context) async {
   }
 }
 
-class _ChangePasswordSheet extends ConsumerStatefulWidget {
-  const _ChangePasswordSheet();
+class ChangePasswordForm extends ConsumerStatefulWidget {
+  const ChangePasswordForm({
+    super.key,
+    required this.title,
+    this.currentLabel = 'Current password',
+    this.onChanged,
+  });
+
+  final String title;
+  final String currentLabel;
+  final VoidCallback? onChanged;
 
   @override
-  ConsumerState<_ChangePasswordSheet> createState() =>
-      _ChangePasswordSheetState();
+  ConsumerState<ChangePasswordForm> createState() => _ChangePasswordFormState();
 }
 
-class _ChangePasswordSheetState extends ConsumerState<_ChangePasswordSheet> {
+class _ChangePasswordFormState extends ConsumerState<ChangePasswordForm> {
   final _formKey = GlobalKey<FormState>();
   final _current = TextEditingController();
   final _next = TextEditingController();
@@ -54,18 +73,18 @@ class _ChangePasswordSheetState extends ConsumerState<_ChangePasswordSheet> {
       _error = null;
     });
 
+    final auth = ref.read(authProvider.notifier);
     try {
-      await ref
+      final token = await ref
           .read(accountRepositoryProvider)
           .changePassword(
             currentPassword: _current.text,
             newPassword: _next.text,
           );
       // Fingerprint sign-in keeps a copy, which would now be the old password.
-      await ref
-          .read(authProvider.notifier)
-          .updateBiometricPassword(_next.text);
-      if (mounted) Navigator.pop(context, true);
+      await auth.updateBiometricPassword(_next.text);
+      await auth.useNewLogin(token);
+      if (mounted) widget.onChanged?.call();
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
     } finally {
@@ -105,69 +124,65 @@ class _ChangePasswordSheetState extends ConsumerState<_ChangePasswordSheet> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
 
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        20,
-        20,
-        MediaQuery.of(context).viewInsets.bottom + 24,
-      ),
-      child: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    'Change password',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+    return Form(
+      key: _formKey,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  widget.title,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
-                IconButton(
-                  tooltip: _hidden ? 'Show passwords' : 'Hide passwords',
-                  onPressed: () => setState(() => _hidden = !_hidden),
-                  icon: Icon(
-                    _hidden
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
-                  ),
+              ),
+              IconButton(
+                tooltip: _hidden ? 'Show passwords' : 'Hide passwords',
+                onPressed: () => setState(() => _hidden = !_hidden),
+                icon: Icon(
+                  _hidden
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
                 ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            _field(
-              _current,
-              'Current password',
-              (value) => value.isEmpty ? 'Enter your current password' : null,
-            ),
-            _field(_next, 'New password', (value) {
-              if (value.length < 8) return 'Use at least 8 characters';
-              if (value == _current.text) return 'Choose a different password';
-              return null;
-            }),
-            _field(
-              _repeat,
-              'New password again',
-              (value) =>
-                  value == _next.text ? null : 'The new passwords are different',
-            ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 14),
-                child: Text(_error!, style: TextStyle(color: scheme.error)),
               ),
-            SizedBox(
-              height: 48,
-              child: FilledButton(
-                onPressed: _saving ? null : _save,
-                child: Text(_saving ? 'Saving...' : 'Change password'),
-              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          _field(
+            _current,
+            widget.currentLabel,
+            (value) =>
+                value.isEmpty ? 'Enter your ${widget.currentLabel.toLowerCase()}' : null,
+          ),
+          _field(_next, 'New password', (value) {
+            if (value.length < 8) return 'Use at least 8 characters';
+            if (value == _current.text) return 'Choose a different password';
+            return null;
+          }),
+          _field(
+            _repeat,
+            'New password again',
+            (value) =>
+                value == _next.text ? null : 'The new passwords are different',
+          ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: Text(_error!, style: TextStyle(color: scheme.error)),
             ),
-          ],
-        ),
+          SizedBox(
+            height: 48,
+            child: FilledButton(
+              onPressed: _saving ? null : _save,
+              child: Text(_saving ? 'Saving...' : 'Change password'),
+            ),
+          ),
+        ],
       ),
     );
   }
