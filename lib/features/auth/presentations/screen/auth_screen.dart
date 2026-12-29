@@ -300,7 +300,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
 
                                   // MEMBER ID
                                   Text(
-                                    'Member ID / Doctor ID',
+                                    'Member ID',
                                     style: TextStyle(
                                       fontSize: 12.sp,
                                       fontWeight: FontWeight.w600,
