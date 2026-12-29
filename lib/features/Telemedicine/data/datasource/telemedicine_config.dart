@@ -1,3 +1,8 @@
-/// The telemedicine server. Change it here when you move to HTTPS or
-/// production. No slash at the end.
-const String telemedicineServerUrl = 'http://129.151.171.241:5000';
+const String telemedicineServerUrl = String.fromEnvironment(
+  'SERVER_URL',
+  defaultValue: 'http://129.151.171.241:5000',
+);
+const String mediaBaseUrl = String.fromEnvironment(
+  'MEDIA_URL',
+  defaultValue: 'https://staging.oceanichealth.com/media',
+);

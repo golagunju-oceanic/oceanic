@@ -9,16 +9,24 @@ import 'package:oceanic/features/policy/presentation/state/policy_state.dart';
 class PolicyViewModel extends Notifier<PolicyState> {
   bool _disposed = false;
   int _loadSequence = 0;
+  String? _ownerId;
 
   @override
   PolicyState build() {
+    // Runs again whenever a different person logs in.
+    _ownerId = ref.watch(policyOwnerIdProvider);
+    _disposed = false;
+
+    // Answers still on their way for the last person are ignored.
+    _loadSequence++;
+
     ref.onDispose(() {
       _disposed = true;
     });
 
-    // Start loading from Hive cache (or API if cache is empty)
-    Future.microtask(() => loadPolicy());
+    if (_ownerId == null) return const PolicyState();
 
+    Future.microtask(() => loadPolicy());
     return const PolicyState(isLoading: true);
   }
 
@@ -26,50 +34,55 @@ class PolicyViewModel extends Notifier<PolicyState> {
   // LOAD COMPLETE POLICY OVERVIEW
   // =====================================================
 
+  /// Shows the copy saved on the phone straight away, if there is one, then
+  /// always asks the server for the latest. [forceRefresh] skips the saved copy.
   Future<void> loadPolicy({bool forceRefresh = false}) async {
-    if (_disposed) return;
+    if (_disposed || _ownerId == null) return;
 
     final requestId = ++_loadSequence;
-    final hasExistingData = state.overview != null;
 
-    // Only show full-screen loader if there is no cached data on screen yet
-    if (!hasExistingData) {
-      state = state.copyWith(isLoading: true, error: null);
+    if (state.overview == null) {
+      final saved = forceRefresh ? null : _savedOverview();
+      state = saved == null
+          ? state.copyWith(isLoading: true, error: null)
+          : _stateFrom(saved);
     }
 
     try {
       final overview = await ref
           .read(getPolicyOverviewUseCaseProvider)
-          .call(forceRefresh: forceRefresh);
+          .call(forceRefresh: true);
 
-      if (_disposed || requestId != _loadSequence) {
-        return;
-      }
-
-      final legacyPolicy = _buildLegacyPolicy(overview);
-
-      state = PolicyState(
-        isLoading: false,
-        error: null,
-        policy: legacyPolicy,
-        utilization: overview.utilization,
-        dependants: overview.dependants,
-        card: overview.memberCard,
-        overview: overview,
-        benefits: overview.benefits,
-        isLoadingBenefits: false,
-        benefitsError: null,
-      );
+      if (_disposed || requestId != _loadSequence) return;
+      state = _stateFrom(overview);
     } catch (error) {
-      if (_disposed || requestId != _loadSequence) {
-        return;
-      }
+      if (_disposed || requestId != _loadSequence) return;
 
-      // Keep cached data visible if pull-to-refresh fails while offline
-      if (!hasExistingData) {
+      // Offline: keep showing what is already on the screen.
+      if (state.overview == null) {
         state = state.copyWith(isLoading: false, error: error.toString());
       }
     }
+  }
+
+  PolicyOverviewModel? _savedOverview() {
+    try {
+      return ref.read(policyLocalDatasourceProvider).getCachedPolicyOverview();
+    } catch (_) {
+      // Saved by an older version of the app. The server's copy replaces it.
+      return null;
+    }
+  }
+
+  PolicyState _stateFrom(PolicyOverviewModel overview) {
+    return PolicyState(
+      policy: _buildLegacyPolicy(overview),
+      utilization: overview.utilization,
+      dependants: overview.dependants,
+      card: overview.memberCard,
+      overview: overview,
+      benefits: overview.benefits,
+    );
   }
 
   // =====================================================
@@ -77,8 +90,9 @@ class PolicyViewModel extends Notifier<PolicyState> {
   // =====================================================
 
   Future<void> loadBenefits({bool forceRefresh = false}) async {
-    if (_disposed) return;
+    if (_disposed || _ownerId == null) return;
 
+    final ownerId = _ownerId;
     state = state.copyWith(isLoadingBenefits: true, benefitsError: null);
 
     try {
@@ -86,7 +100,7 @@ class PolicyViewModel extends Notifier<PolicyState> {
           .read(getBenefitsUseCaseProvider)
           .call(forceRefresh: forceRefresh);
 
-      if (_disposed) return;
+      if (_disposed || ownerId != _ownerId) return;
 
       state = state.copyWith(
         isLoadingBenefits: false,
@@ -94,7 +108,7 @@ class PolicyViewModel extends Notifier<PolicyState> {
         benefitsError: null,
       );
     } catch (error) {
-      if (_disposed) return;
+      if (_disposed || ownerId != _ownerId) return;
 
       state = state.copyWith(
         isLoadingBenefits: false,

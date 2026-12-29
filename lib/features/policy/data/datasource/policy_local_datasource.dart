@@ -5,10 +5,18 @@ import 'package:oceanic/features/policy/data/models/policy_model.dart';
 import 'package:oceanic/features/policy/data/models/policy_overview.dart';
 import 'package:oceanic/features/policy/data/models/utilization_model.dart';
 
+/// Policy data saved on the phone.
+///
+/// Every key ends with the enrollee's id, so one person can never be shown
+/// the copy saved for someone else who used the same phone.
 class PolicyLocalDatasource {
-  PolicyLocalDatasource(this._cacheService);
+  PolicyLocalDatasource(this._cacheService, {required String ownerId})
+    : _ownerId = ownerId;
 
   final HiveCacheService _cacheService;
+  final String _ownerId;
+
+  String _key(String name) => '${name}_$_ownerId';
 
   static const String _policyKey = 'policy_details_cache';
   static const String _overviewKey = 'policy_overview_cache';
@@ -19,47 +27,47 @@ class PolicyLocalDatasource {
 
   // ---------------- POLICY ----------------
   PolicyModel? getCachedPolicy() {
-    final json = _cacheService.getJson(_policyKey);
+    final json = _cacheService.getJson(_key(_policyKey));
     if (json == null) return null;
     return PolicyModel.fromJson(Map<String, dynamic>.from(json as Map));
   }
 
   Future<void> cachePolicy(Map<String, dynamic> data) =>
-      _cacheService.save(_policyKey, data);
+      _cacheService.save(_key(_policyKey), data);
 
   // ---------------- POLICY OVERVIEW ----------------
   PolicyOverviewModel? getCachedPolicyOverview() {
-    final json = _cacheService.getJson(_overviewKey);
+    final json = _cacheService.getJson(_key(_overviewKey));
     if (json == null) return null;
     return PolicyOverviewModel.fromJson(Map<String, dynamic>.from(json as Map));
   }
 
   Future<void> cachePolicyOverview(Map<String, dynamic> data) =>
-      _cacheService.save(_overviewKey, data);
+      _cacheService.save(_key(_overviewKey), data);
 
   // ---------------- BENEFITS ----------------
   PolicyBenefitsModel? getCachedBenefits() {
-    final json = _cacheService.getJson(_benefitsKey);
+    final json = _cacheService.getJson(_key(_benefitsKey));
     if (json == null) return null;
     return PolicyBenefitsModel.fromJson(Map<String, dynamic>.from(json as Map));
   }
 
   Future<void> cacheBenefits(Map<String, dynamic> data) =>
-      _cacheService.save(_benefitsKey, data);
+      _cacheService.save(_key(_benefitsKey), data);
 
   // ---------------- UTILIZATION ----------------
   UtilizationModel? getCachedUtilization() {
-    final json = _cacheService.getJson(_utilizationKey);
+    final json = _cacheService.getJson(_key(_utilizationKey));
     if (json == null) return null;
     return UtilizationModel.fromJson(Map<String, dynamic>.from(json as Map));
   }
 
   Future<void> cacheUtilization(Map<String, dynamic> data) =>
-      _cacheService.save(_utilizationKey, data);
+      _cacheService.save(_key(_utilizationKey), data);
 
   // ---------------- DEPENDANTS ----------------
   List<DependantModel>? getCachedDependants() {
-    final json = _cacheService.getJson(_dependantsKey);
+    final json = _cacheService.getJson(_key(_dependantsKey));
     if (json == null) return null;
     final list = json as List;
     return list
@@ -71,15 +79,15 @@ class PolicyLocalDatasource {
   }
 
   Future<void> cacheDependants(List<dynamic> data) =>
-      _cacheService.save(_dependantsKey, data);
+      _cacheService.save(_key(_dependantsKey), data);
 
   // ---------------- MEMBER CARD ----------------
   MemberCardModel? getCachedMemberCard() {
-    final json = _cacheService.getJson(_cardKey);
+    final json = _cacheService.getJson(_key(_cardKey));
     if (json == null) return null;
     return MemberCardModel.fromJson(Map<String, dynamic>.from(json as Map));
   }
 
   Future<void> cacheMemberCard(Map<String, dynamic> data) =>
-      _cacheService.save(_cardKey, data);
+      _cacheService.save(_key(_cardKey), data);
 }

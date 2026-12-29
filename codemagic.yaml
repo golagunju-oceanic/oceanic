@@ -1,48 +1,123 @@
-workflows:
-  android-workflow:
-    name: Android Workflow
-    max_build_duration: 120
-    environment:
-      flutter: stable
+definitions:
+  environment:
+    android_env: &android_env
+      # The same version in all three places in this file.
+      # A release and all of its patches must use the same one.
+      flutter: 3.44.6
       groups:
-        - keystore
-    scripts:
-      - name: Get packages
-        script: flutter pub get
-      - name: Analyze
-        script: flutter analyze
-      - name: Set up key.properties
-        script: |
-          echo $CM_KEYSTORE | base64 --decode > $CM_BUILD_DIR/android/upload-keystore.jks
-          cat >> $CM_BUILD_DIR/android/key.properties <<EOF
-          storePassword=$CM_KEYSTORE_PASSWORD
-          keyPassword=$CM_KEY_PASSWORD
-          keyAlias=$CM_KEY_ALIAS
-          storeFile=$CM_BUILD_DIR/android/upload-keystore.jks
-          EOF
-      - name: Build APK
-        script: flutter build apk --release
-    artifacts:
-      - build/**/outputs/**/*.apk
+        - keystore # CM_KEYSTORE, CM_KEYSTORE_PASSWORD, CM_KEY_PASSWORD, CM_KEY_ALIAS
+        - shorebird # SHOREBIRD_TOKEN
+        - app_config # SERVER_URL, MEDIA_URL
+        # - play_store # GCLOUD_SERVICE_ACCOUNT_CREDENTIALS (for automatic uploads)
+      vars:
+        FLUTTER_VERSION: 3.44.6
+  scripts:
+    - &check_settings
+      name: Check settings
+      script: |
+        for name in CM_KEYSTORE CM_KEYSTORE_PASSWORD CM_KEY_PASSWORD CM_KEY_ALIAS \
+                    SHOREBIRD_TOKEN SERVER_URL MEDIA_URL; do
+          if [ -z "$(printenv "$name")" ]; then
+            echo "$name is missing. Add it in Codemagic first."
+            exit 1
+          fi
+        done
+        echo "This build talks to: $SERVER_URL"
+    - &get_packages
+      name: Get packages
+      script: flutter pub get
+    - &analyze
+      name: Analyze (stops on errors only)
+      script: flutter analyze --no-fatal-infos --no-fatal-warnings
+    - &key_properties
+      name: Set up key.properties
+      script: |
+        echo "$CM_KEYSTORE" | base64 --decode > "$CM_BUILD_DIR/android/upload-keystore.jks"
+        cat > "$CM_BUILD_DIR/android/key.properties" <<EOF
+        storePassword=$CM_KEYSTORE_PASSWORD
+        keyPassword=$CM_KEY_PASSWORD
+        keyAlias=$CM_KEY_ALIAS
+        storeFile=$CM_BUILD_DIR/android/upload-keystore.jks
+        EOF
+    - &install_shorebird
+      name: Install Shorebird
+      script: |
+        curl -fsSL https://shorebird.dev/install.sh | bash
+        echo PATH="$HOME/.shorebird/bin:$PATH" >> $CM_ENV
 
-  ios-workflow:
-    name: iOS Workflow
+workflows:
+  # A new version for the Play Store. Start it by hand.
+  android-workflow:
+    name: Android release
+    instance_type: mac_mini_m2
     max_build_duration: 120
     environment:
-      flutter: stable
+      <<: *android_env
+    scripts:
+      - *check_settings
+      - *get_packages
+      - *analyze
+      - *key_properties
+      - *install_shorebird
+      - name: Build the release
+        script: |
+          shorebird release android \
+            --flutter-version="$FLUTTER_VERSION" \
+            --dart-define=SERVER_URL="$SERVER_URL" \
+            --dart-define=MEDIA_URL="$MEDIA_URL" \
+            -- --no-tree-shake-icons
+    artifacts:
+      - build/**/outputs/**/*.aab
+      - build/**/outputs/**/mapping.txt
+    # Turn on after the first version was uploaded to Play by hand.
+    # publishing:
+    #   google_play:
+    #     credentials: $GCLOUD_SERVICE_ACCOUNT_CREDENTIALS
+    #     track: internal
+    #     submit_as_draft: true
+
+  # A Dart-only fix for a version people already have. Start it by hand.
+  android-patch:
+    name: Android patch
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      <<: *android_env
+    inputs:
+      release_version:
+        description: The version to fix, for example 1.0.0+5
+    scripts:
+      - *check_settings
+      - *get_packages
+      - *analyze
+      - *key_properties
+      - *install_shorebird
+      - name: Build the patch
+        script: |
+          shorebird patch android \
+            --release-version=${{ inputs.release_version }} \
+            --track=staging \
+            --dart-define=SERVER_URL="$SERVER_URL" \
+            --dart-define=MEDIA_URL="$MEDIA_URL" \
+            -- --no-tree-shake-icons
+
+  # Checks that the iPhone app builds. Not signed, so not for the App Store yet.
+  ios-workflow:
+    name: iOS build check
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      flutter: 3.44.6
       xcode: latest
       cocoapods: default
     scripts:
-      - name: Get packages
-        script: flutter pub get
+      - *get_packages
       - name: Install pods
         script: |
           cd ios
           pod install
-      - name: Analyze
-        script: flutter analyze
+      - *analyze
       - name: Build iOS
-        script: |
-          flutter build ios --release --no-codesign
+        script: flutter build ios --release --no-codesign
     artifacts:
       - build/ios/iphoneos/*.app

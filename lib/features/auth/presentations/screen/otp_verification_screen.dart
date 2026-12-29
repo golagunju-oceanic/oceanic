@@ -10,7 +10,13 @@ import 'reset_password_screen.dart';
 class OtpVerificationScreen extends ConsumerStatefulWidget {
   final String identifier;
 
-  const OtpVerificationScreen({super.key, required this.identifier});
+  final bool isFirstTime;
+
+  const OtpVerificationScreen({
+    super.key,
+    required this.identifier,
+    this.isFirstTime = false,
+  });
 
   @override
   ConsumerState<OtpVerificationScreen> createState() =>
@@ -80,7 +86,10 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
     if (success) {
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
-          builder: (_) => ResetPasswordScreen(identifier: widget.identifier),
+          builder: (_) => ResetPasswordScreen(
+            identifier: widget.identifier,
+            isFirstTime: widget.isFirstTime,
+          ),
         ),
       );
     } else {
@@ -230,7 +239,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                       Text(
                         destination != null
                             ? 'Enter the 6-digit code sent to $destination'
-                            : 'Enter the 6-digit code sent for ${widget.identifier}',
+                            : 'If ${widget.identifier} is registered, a 6-digit code is on its way.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           color: scheme.onSurface.withValues(alpha: 0.6),
