@@ -1,3 +1,4 @@
+import 'package:oceanic/features/Telemedicine/data/datasource/telemedicine_config.dart';
 class ApiConstants {
   ApiConstants._();
 
@@ -16,7 +17,7 @@ class ApiConstants {
   /// Staging
   /// http://129.151.171.241:5000/api
 
-  static const baseUrl = "http://129.151.171.241:5000/api";
+  static const baseUrl = "$telemedicineServerUrl/api";
 
   static const login = "/api/auth/login";
 

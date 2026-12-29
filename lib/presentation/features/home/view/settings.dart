@@ -1,14 +1,21 @@
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:oceanic/core/constants/app_info.dart';
 import 'package:oceanic/features/auth/presentations/provider/auth_provider.dart';
 import 'package:oceanic/features/notifications/domain/entities/notification_preferences.dart';
 import 'package:oceanic/features/notifications/presentation/providers/notification_preferences_provider.dart';
-import 'package:oceanic/features/auth/presentations/screen/auth_screen.dart';
-import 'package:oceanic/presentation/features/home/view/Profile.dart';
+import 'package:oceanic/presentation/features/home/view/about_app.dart';
 import 'package:oceanic/presentation/features/home/view/delete_profile.dart';
+import 'package:oceanic/presentation/features/home/view/help_support.dart';
+import 'package:oceanic/presentation/features/home/view/profile.dart';
+import 'package:oceanic/presentation/widgets/app_actions.dart';
+import 'package:oceanic/presentation/widgets/change_password_sheet.dart';
 import 'package:oceanic/presentation/widgets/drawer.dart';
 import 'package:oceanic/presentation/widgets/floating_app_bar.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
@@ -17,36 +24,82 @@ class SettingsPage extends ConsumerStatefulWidget {
   ConsumerState<SettingsPage> createState() => _SettingsPageState();
 }
 
-class _SettingsPageState extends ConsumerState<SettingsPage> {
-  // The two health-notification switches are stored on the backend.
+class _SettingsPageState extends ConsumerState<SettingsPage>
+    with WidgetsBindingObserver {
+  // Kept on the server, so it follows the enrollee to a new phone.
   NotificationPreferences? _preferences;
   bool _preferencesLoading = true;
   bool _preferencesSaving = false;
   String? _preferencesError;
-  bool _loggingOut = false;
 
-  // Existing local-only UI controls; no backend endpoint was provided for these.
-  bool _smsClaimAlerts = true;
-  bool _biometricsEnabled = false;
+  /// Notifications are switched off for the app in the phone's own settings.
+  bool _blockedOnPhone = false;
 
-  String _selectedPrimaryHospital = "St. Mary's Specialist Hospital";
+  // Null until we know whether this phone has a fingerprint or face reader.
+  bool? _biometricsOn;
+  PackageInfo? _app;
 
   final ScrollController _scrollController = ScrollController();
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
-  final List<String> _primaryHospitals = [
-    "St. Mary's Specialist Hospital",
-    "City General Hospital",
-    "HealthLab Diagnostic Center",
-    "Lekki Medical Center",
-  ];
-
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _loadNotificationPreferences();
+      if (!mounted) return;
+      _loadNotificationPreferences();
+      _checkPhoneNotifications();
+      _loadPhoneDetails();
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // They may be coming back from the phone's settings.
+    if (state == AppLifecycleState.resumed) _checkPhoneNotifications();
+  }
+
+  Future<void> _checkPhoneNotifications() async {
+    try {
+      final settings = await FirebaseMessaging.instance
+          .getNotificationSettings();
+      if (!mounted) return;
+      setState(() {
+        _blockedOnPhone =
+            settings.authorizationStatus == AuthorizationStatus.denied;
+      });
+    } catch (_) {
+      // Not known, so say nothing about it.
+    }
+  }
+
+  Future<void> _loadPhoneDetails() async {
+    final auth = ref.read(authProvider.notifier);
+    final app = await PackageInfo.fromPlatform();
+    final isOn = await auth.canUseBiometrics()
+        ? await auth.isBiometricLoginOn()
+        : null;
+    if (!mounted) return;
+    setState(() {
+      _app = app;
+      _biometricsOn = isOn;
+    });
+  }
+
+  Future<void> _setBiometrics(bool isOn) async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _biometricsOn = isOn);
+    await ref.read(authProvider.notifier).setBiometricLogin(isOn);
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          isOn
+              ? 'It will work after you next sign in with your password'
+              : 'Your saved sign-in details were removed from this phone',
+        ),
+      ),
+    );
   }
 
   Future<void> _loadNotificationPreferences() async {
@@ -83,10 +136,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     }
   }
 
-  Future<void> _saveNotificationPreferences({
-    bool? dailyHealthTips,
-    bool? weeklyWellnessReminders,
-  }) async {
+  Future<void> _setDailyTips(bool isOn) async {
     if (_preferencesLoading || _preferencesSaving || _preferences == null) {
       return;
     }
@@ -95,10 +145,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     try {
       final updated = await ref
           .read(notificationPreferencesRepositoryProvider)
-          .updatePreferences(
-            dailyHealthTips: dailyHealthTips,
-            weeklyWellnessReminders: weeklyWellnessReminders,
-          );
+          .updatePreferences(dailyHealthTips: isOn);
       if (!mounted) return;
       setState(() => _preferences = updated);
     } catch (_) {
@@ -116,6 +163,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _scrollController.dispose();
     super.dispose();
   }
@@ -174,37 +222,43 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       iconColor: scheme.primary,
                       label: 'Change Password',
                       subtitle: 'Update your login password',
-                      onTap: () => _showChangePasswordSheet(context, scheme),
+                      onTap: () => showChangePasswordSheet(context),
                     ),
+                    if (_biometricsOn != null) ...[
+                      const _Divider(),
+                      _ToggleTile(
+                        icon: CupertinoIcons.viewfinder,
+                        iconBg: primaryBg,
+                        iconColor: scheme.primary,
+                        label: 'Biometric sign-in',
+                        subtitle: 'Use your fingerprint or face',
+                        value: _biometricsOn!,
+                        activeColor: scheme.primary,
+                        onChanged: _setBiometrics,
+                      ),
+                    ],
                   ],
                 ),
 
                 const SizedBox(height: 24),
 
-                // --- HMO & COVERAGE PREFERENCES ---
-                const _SectionLabel('HMO & Provider Preferences'),
+                // --- NOTIFICATIONS ---
+                const _SectionLabel('Notifications'),
                 const SizedBox(height: 8),
                 _SettingsCard(
                   children: [
-                    _SettingsTile(
-                      icon: CupertinoIcons.building_2_fill,
-                      iconBg: primaryBg,
-                      iconColor: scheme.primary,
-                      label: 'Primary Hospital Facility',
-                      subtitle: _selectedPrimaryHospital,
-                      onTap: () =>
-                          _showPrimaryHospitalSelector(context, scheme),
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 24),
-
-                // --- HEALTH NOTIFICATIONS & SECURITY ---
-                const _SectionLabel('Security & Notifications'),
-                const SizedBox(height: 8),
-                _SettingsCard(
-                  children: [
+                    if (_blockedOnPhone) ...[
+                      _SettingsTile(
+                        icon: CupertinoIcons.bell_slash_fill,
+                        iconBg: dangerBg,
+                        iconColor: scheme.error,
+                        label: 'Notifications are blocked on this phone',
+                        subtitle:
+                            'You may miss calls from your doctor. Tap to turn them on',
+                        onTap: openAppSettings,
+                      ),
+                      const _Divider(),
+                    ],
                     if (_preferencesLoading || _preferencesSaving)
                       const LinearProgressIndicator(minHeight: 2),
                     if (_preferencesError != null) ...[
@@ -233,72 +287,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       const _Divider(),
                     ],
                     _ToggleTile(
-                      icon: CupertinoIcons.bell_fill,
-                      iconBg: primaryBg,
-                      iconColor: scheme.primary,
-                      label: 'Health Notifications',
-                      subtitle:
-                          'Enable both health tips and wellness reminders',
-                      value: _preferences?.healthNotificationsEnabled ?? false,
-                      activeColor: scheme.primary,
-                      onChanged: _canEditNotificationPreferences
-                          ? (value) => _saveNotificationPreferences(
-                              dailyHealthTips: value,
-                              weeklyWellnessReminders: value,
-                            )
-                          : null,
-                    ),
-                    const _Divider(),
-                    _ToggleTile(
                       icon: CupertinoIcons.heart_fill,
                       iconBg: primaryBg,
                       iconColor: scheme.primary,
-                      label: 'Daily Health Tips',
-                      subtitle: 'Receive daily health and wellness tips',
-                      value: _preferences?.dailyHealthTips ?? false,
+                      label: 'Daily health tips',
+                      subtitle: 'One short tip each day',
+                      value: _preferences?.dailyHealthTips ?? true,
                       activeColor: scheme.primary,
                       onChanged: _canEditNotificationPreferences
-                          ? (value) => _saveNotificationPreferences(
-                              dailyHealthTips: value,
-                            )
+                          ? _setDailyTips
                           : null,
-                    ),
-                    const _Divider(),
-                    _ToggleTile(
-                      icon: CupertinoIcons.calendar,
-                      iconBg: primaryBg,
-                      iconColor: scheme.primary,
-                      label: 'Weekly Wellness Reminders',
-                      subtitle: 'Get your weekly fitness and wellness updates',
-                      value: _preferences?.weeklyWellnessReminders ?? false,
-                      activeColor: scheme.primary,
-                      onChanged: _canEditNotificationPreferences
-                          ? (value) => _saveNotificationPreferences(
-                              weeklyWellnessReminders: value,
-                            )
-                          : null,
-                    ),
-                    const _Divider(),
-                    _ToggleTile(
-                      icon: CupertinoIcons.chat_bubble_text_fill,
-                      iconBg: primaryBg,
-                      iconColor: scheme.primary,
-                      label: 'SMS Claim Alerts',
-                      subtitle: 'Instant SMS on authorization updates',
-                      value: _smsClaimAlerts,
-                      activeColor: scheme.primary,
-                      onChanged: (v) => setState(() => _smsClaimAlerts = v),
-                    ),
-                    const _Divider(),
-                    _ToggleTile(
-                      icon: CupertinoIcons.viewfinder,
-                      iconBg: primaryBg,
-                      iconColor: scheme.primary,
-                      label: 'Biometric Log-in',
-                      subtitle: 'Use Face ID / Fingerprint',
-                      value: _biometricsEnabled,
-                      activeColor: scheme.primary,
-                      onChanged: (v) => setState(() => _biometricsEnabled = v),
                     ),
                   ],
                 ),
@@ -311,11 +309,45 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 _SettingsCard(
                   children: [
                     _SettingsTile(
+                      icon: CupertinoIcons.question_circle_fill,
+                      iconBg: primaryBg,
+                      iconColor: scheme.primary,
+                      label: 'Help & support',
+                      subtitle: 'FAQs, phone and email',
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) => const HelpSupportScreen(),
+                        ),
+                      ),
+                    ),
+                    const _Divider(),
+                    _SettingsTile(
+                      icon: CupertinoIcons.mail_solid,
+                      iconBg: primaryBg,
+                      iconColor: scheme.primary,
+                      label: 'Email us',
+                      subtitle: kSupportEmail,
+                      onTap: () => emailSupport(
+                        context,
+                        subject: 'Feedback on the app',
+                      ),
+                    ),
+                    const _Divider(),
+                    _SettingsTile(
+                      icon: CupertinoIcons.lock_shield_fill,
+                      iconBg: primaryBg,
+                      iconColor: scheme.primary,
+                      label: 'Privacy policy',
+                      onTap: () => openWebPage(context, kPrivacyPolicyUrl),
+                    ),
+                    const _Divider(),
+                    _SettingsTile(
                       icon: CupertinoIcons.doc_text_fill,
                       iconBg: primaryBg,
                       iconColor: scheme.primary,
-                      label: 'Terms of Service & Privacy Policy',
-                      onTap: () => _showPrivacyPolicySheet(context, scheme),
+                      label: 'Terms of use',
+                      onTap: () => openWebPage(context, kTermsUrl),
                     ),
                   ],
                 ),
@@ -331,7 +363,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       icon: CupertinoIcons.person_badge_minus_fill,
                       iconBg: dangerBg,
                       iconColor: scheme.error,
-                      label: 'Delete Profile',
+                      label: 'Delete my account',
                       labelColor: scheme.error,
                       onTap: () => Navigator.push(
                         context,
@@ -345,9 +377,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       icon: CupertinoIcons.square_arrow_right_fill,
                       iconBg: dangerBg,
                       iconColor: scheme.error,
-                      label: 'Logout',
+                      label: 'Log out',
                       labelColor: scheme.error,
-                      onTap: () => _confirmLogout(context, scheme),
+                      onTap: () => confirmLogout(context, ref),
                     ),
                   ],
                 ),
@@ -368,10 +400,27 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Version 1.0.0 (Build 104)',
+                        _app == null
+                            ? ''
+                            : 'Version ${_app!.version} (${_app!.buildNumber})',
                         style: TextStyle(
                           fontSize: 11,
                           color: scheme.onSurface.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) => const AboutAppPage(),
+                          ),
+                        ),
+                        child: Text(
+                          'About this app',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: scheme.onSurface.withValues(alpha: 0.6),
+                          ),
                         ),
                       ),
                     ],
@@ -388,253 +437,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  // --- CHANGE PASSWORD SHEET ---
-  void _showChangePasswordSheet(BuildContext context, ColorScheme scheme) {
-    final oldPasswordController = TextEditingController();
-    final newPasswordController = TextEditingController();
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (context) => Padding(
-        padding: EdgeInsets.fromLTRB(
-          20,
-          20,
-          20,
-          MediaQuery.of(context).viewInsets.bottom + 24,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Change Password',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: scheme.onSurface,
-                  ),
-                ),
-                IconButton(
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close_rounded),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: oldPasswordController,
-              obscureText: true,
-              decoration: InputDecoration(
-                labelText: 'Current Password',
-                prefixIcon: const Icon(CupertinoIcons.lock),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: newPasswordController,
-              obscureText: true,
-              decoration: InputDecoration(
-                labelText: 'New Password',
-                prefixIcon: const Icon(CupertinoIcons.lock_shield),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-            ),
-            const SizedBox(height: 20),
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: ElevatedButton(
-                onPressed: () {
-                  Navigator.pop(context);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: const Text('Password updated successfully!'),
-                      backgroundColor: scheme.primary,
-                    ),
-                  );
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: scheme.primary,
-                  foregroundColor: scheme.onPrimary,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                child: const Text('Update Password'),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // --- PRIMARY HOSPITAL SELECTOR ---
-  void _showPrimaryHospitalSelector(BuildContext context, ColorScheme scheme) {
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (context) => Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Select Primary Provider Facility',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: scheme.onSurface,
-              ),
-            ),
-            const SizedBox(height: 14),
-            ..._primaryHospitals.map(
-              (hospital) => ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(hospital),
-                trailing: _selectedPrimaryHospital == hospital
-                    ? Icon(Icons.check_circle_rounded, color: scheme.primary)
-                    : null,
-                onTap: () {
-                  setState(() => _selectedPrimaryHospital = hospital);
-                  Navigator.pop(context);
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // --- PRIVACY POLICY SHEET ---
-  void _showPrivacyPolicySheet(BuildContext context, ColorScheme scheme) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (context) => Container(
-        height: MediaQuery.of(context).size.height * 0.65,
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Privacy Policy & Terms',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: scheme.onSurface,
-                  ),
-                ),
-                IconButton(
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close_rounded),
-                ),
-              ],
-            ),
-            const Divider(),
-            const SizedBox(height: 12),
-            Expanded(
-              child: SingleChildScrollView(
-                child: Text(
-                  '1. Information Collection\n'
-                  'Oceanic Health Management Limited collects medical record information, claims history, and personal demographics necessary for HMO healthcare administration.\n\n'
-                  '2. Usage & Medical Confidentiality\n'
-                  'Your health data is protected under medical privacy protocols and is strictly used for treatment authorization, provider claims reimbursement, and healthcare coordination.\n\n'
-                  '3. Data Protection\n'
-                  'We utilize industry-grade encryption standards for all app transactions, medical records, and digital identity details.',
-                  style: TextStyle(
-                    fontSize: 13,
-                    height: 1.5,
-                    color: scheme.onSurface.withValues(alpha: 0.75),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // --- LOGOUT DIALOG ---
-  void _confirmLogout(BuildContext context, ColorScheme scheme) {
-    showDialog(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: scheme.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('Confirm Logout'),
-        content: Text(
-          'Are you sure you want to log out of your HMO account?',
-          style: TextStyle(color: scheme.onSurface.withValues(alpha: 0.7)),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: scheme.error,
-              foregroundColor: scheme.onError,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            onPressed: _loggingOut
-                ? null
-                : () async {
-                    Navigator.of(dialogContext).pop();
-                    if (!mounted) return;
-                    setState(() => _loggingOut = true);
-                    try {
-                      // Removes the backend FCM device before clearing JWT.
-                      await ref.read(authProvider.notifier).logout();
-                      if (!mounted) return;
-                      Navigator.of(context).pushAndRemoveUntil(
-                        MaterialPageRoute(builder: (_) => const AuthScreen()),
-                        (_) => false,
-                      );
-                    } catch (_) {
-                      if (!mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Unable to log out. Please try again.'),
-                        ),
-                      );
-                    } finally {
-                      if (mounted) setState(() => _loggingOut = false);
-                    }
-                  },
-            child: const Text('Logout'),
-          ),
-        ],
       ),
     );
   }

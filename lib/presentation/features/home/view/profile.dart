@@ -1,3 +1,4 @@
+import 'package:oceanic/features/Telemedicine/data/datasource/telemedicine_config.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -46,7 +47,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         .replaceFirst(RegExp(r'^/+'), '')
         .replaceFirst(RegExp(r'^media/', caseSensitive: false), '');
 
-    return 'https://staging.oceanichealth.com/media/$cleanPath';
+    return '$mediaBaseUrl/$cleanPath';
   }
 
   /// Formats Nigerian phone numbers to standard international +234 format
@@ -573,6 +574,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 width: 60.r,
                 height: 60.r,
                 errorBuilder: (context, error, stackTrace) {
+                  debugPrint('Photo failed: $error');
                   return _buildProfileInitial(initial);
                 },
               )
@@ -910,6 +912,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                 photo,
                                 fit: BoxFit.cover,
                                 errorBuilder: (context, error, stackTrace) {
+                                  debugPrint('Card photo failed: $error');
                                   return Icon(
                                     Icons.person_outline_rounded,
                                     size: 42.r,

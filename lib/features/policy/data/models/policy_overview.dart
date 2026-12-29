@@ -164,6 +164,13 @@ class PolicyOverviewDetailsModel {
 
 class PolicyBenefitItemModel {
   final String benefitId;
+
+  /// The benefit's title, for example "Dental Care".
+  final String? name;
+
+  /// The limit in plain words, for example "Up to ₦100,000 per year".
+  final String? limitText;
+
   final String? description;
   final String? limitAmount;
   final int? limitCount;
@@ -179,6 +186,8 @@ class PolicyBenefitItemModel {
 
   const PolicyBenefitItemModel({
     required this.benefitId,
+    this.name,
+    this.limitText,
     this.description,
     this.limitAmount,
     this.limitCount,
@@ -194,6 +203,8 @@ class PolicyBenefitItemModel {
   factory PolicyBenefitItemModel.fromJson(Map<String, dynamic> json) {
     return PolicyBenefitItemModel(
       benefitId: json['benefitId']?.toString() ?? '',
+      name: json['name']?.toString(),
+      limitText: json['limitText']?.toString(),
       description: json['description']?.toString(),
       limitAmount: json['limitAmount']?.toString(),
       limitCount: _asInt(json['limitCount']),
@@ -207,6 +218,12 @@ class PolicyBenefitItemModel {
           : null,
       hasOverride: json['hasOverride'] == true,
     );
+  }
+
+  /// What to show as the heading. The number is only a last resort.
+  String get title {
+    final text = name?.trim() ?? '';
+    return text.isNotEmpty ? text : 'Benefit $benefitId';
   }
 }
 

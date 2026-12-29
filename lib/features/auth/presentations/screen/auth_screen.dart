@@ -1,3 +1,5 @@
+import 'package:oceanic/presentation/widgets/app_actions.dart';
+import 'package:oceanic/core/constants/app_info.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -32,18 +34,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     super.initState();
 
     _termsRecognizer = TapGestureRecognizer()
-      ..onTap = () => _showLegalSheet(
-        title: 'Terms of Service',
-        body:
-            'Welcome to Oceanic Health Management Ltd. By accessing and using this mobile application, you agree to abide by your policy terms, telehealth consultation guidelines, and responsible use of medical services provided through our network of healthcare professionals.',
-      );
+      ..onTap = () => openWebPage(context, kTermsUrl);
 
     _privacyRecognizer = TapGestureRecognizer()
-      ..onTap = () => _showLegalSheet(
-        title: 'Privacy Policy',
-        body:
-            'Oceanic Health Management Ltd is committed to protecting your personal and medical information in accordance with the Nigeria Data Protection Act (NDPA). Your health records, consultation chats, and audio/video sessions are encrypted and only shared with authorized healthcare providers for your treatment and policy administration.',
-      );
+      ..onTap = () => openWebPage(context, kPrivacyPolicyUrl);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkBiometricSupport();
@@ -70,75 +64,6 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     _termsRecognizer.dispose();
     _privacyRecognizer.dispose();
     super.dispose();
-  }
-
-  void _showLegalSheet({required String title, required String body}) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: scheme.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22.r)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(22.w, 16.h, 22.w, 24.h),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40.w,
-                  height: 4.h,
-                  decoration: BoxDecoration(
-                    color: scheme.onSurface.withValues(alpha: 0.2),
-                    borderRadius: BorderRadius.circular(10.r),
-                  ),
-                ),
-              ),
-              SizedBox(height: 16.h),
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 18.sp,
-                  fontWeight: FontWeight.bold,
-                  color: scheme.onSurface,
-                ),
-              ),
-              SizedBox(height: 12.h),
-              Text(
-                body,
-                style: TextStyle(
-                  fontSize: 13.sp,
-                  height: 1.5,
-                  color: scheme.onSurface.withValues(alpha: 0.75),
-                ),
-              ),
-              SizedBox(height: 20.h),
-              SizedBox(
-                width: double.infinity,
-                height: 44.h,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: scheme.primary,
-                    foregroundColor: scheme.onPrimary,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12.r),
-                    ),
-                  ),
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text('Close'),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   void _navigateToDashboard() {
@@ -475,7 +400,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                                 : loginUser,
                                             style: ElevatedButton.styleFrom(
                                               elevation: 0,
-                                              backgroundColor: scheme.primary,
+                                              backgroundColor:Colors.red,
+                                              //  scheme.primary,
                                               foregroundColor: scheme.onPrimary,
                                               disabledBackgroundColor: scheme
                                                   .primary
@@ -565,12 +491,42 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
 
                                   SizedBox(height: 12.h),
 
+                                  // FIRST-TIME SETUP
+                                  Center(
+                                    child: TextButton(
+                                      onPressed: state.isLoading
+                                          ? null
+                                          : () => Navigator.of(context).push(
+                                              MaterialPageRoute(
+                                                builder: (_) =>
+                                                    ForgotPasswordScreen(
+                                                      isFirstTime: true,
+                                                      initialId:
+                                                          memberIdController
+                                                              .text
+                                                              .trim(),
+                                                    ),
+                                              ),
+                                            ),
+                                      child: Text(
+                                        'First time here? Set up your account',
+                                        style: TextStyle(
+                                          fontSize: 12.5.sp,
+                                          fontWeight: FontWeight.w700,
+                                          color: scheme.primary,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+
+                                  SizedBox(height: 6.h),
+
                                   // TERMS & PRIVACY POLICY NOTICE
                                   Center(
                                     child: Text.rich(
                                       TextSpan(
                                         text:
-                                            'By signing in, you agree to our ',
+                                            'Please read our ',
                                         style: TextStyle(
                                           fontSize: 11.sp,
                                           height: 1.4,

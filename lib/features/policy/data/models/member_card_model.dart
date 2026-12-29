@@ -1,3 +1,4 @@
+import 'package:oceanic/features/Telemedicine/data/datasource/telemedicine_config.dart';
 class MemberCardModel {
   final String memberId;
   final String fullName;
@@ -76,6 +77,6 @@ class MemberCardModel {
         .replaceFirst(RegExp(r'^/+'), '')
         .replaceFirst(RegExp(r'^media/', caseSensitive: false), '');
 
-    return 'https://staging.oceanichealth.com/media/$cleanPath';
+    return '$mediaBaseUrl/$cleanPath';
   }
 }

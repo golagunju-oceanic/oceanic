@@ -9,6 +9,18 @@ import '../../presentation/screens/incoming_call_screen.dart';
 class CallNotificationService {
   static IO.Socket? _socket;
   static IO.Socket? get socket => _socket;
+  static bool get isConnected => _socket?.connected ?? false;
+
+  static bool _isInBackground = false;
+
+  /// Tells the server whether anyone is looking at the app, so that new
+  /// messages arrive as notifications when nobody is.
+  static void setInBackground(bool value) {
+    _isInBackground = value;
+    if (isConnected) {
+      _socket!.emit('app_state', {'isInBackground': value});
+    }
+  }
 
   /// The login token the current socket was opened with.
   static String? _socketToken;
@@ -34,7 +46,7 @@ class CallNotificationService {
       _chatMessageController.stream;
 
   static final StreamController<Map<String, dynamic>>
-  _chatNotificationController =
+      _chatNotificationController =
       StreamController<Map<String, dynamic>>.broadcast();
 
   /// A message for a chat that is not open. Use it for a badge or banner.
@@ -61,40 +73,35 @@ class CallNotificationService {
   static Stream<void> get onAppointmentBooked =>
       _appointmentBookedController.stream;
 
-  static final StreamController<Map<String, dynamic>>
-  _callEndingSoonController =
+  static final StreamController<Map<String, dynamic>> _callEndingSoonController =
       StreamController<Map<String, dynamic>>.broadcast();
 
   /// appointmentId, minutesLeft (5 or 2), endsAt and message.
   static Stream<Map<String, dynamic>> get onCallEndingSoon =>
       _callEndingSoonController.stream;
 
-  static final StreamController<Map<String, dynamic>>
-  _appointmentReminderController =
+  static final StreamController<Map<String, dynamic>> _appointmentReminderController =
       StreamController<Map<String, dynamic>>.broadcast();
 
   /// appointmentId, stage (SOON or NOW), startsAt, callType and otherName.
   static Stream<Map<String, dynamic>> get onAppointmentReminder =>
       _appointmentReminderController.stream;
 
-  static final StreamController<Map<String, dynamic>>
-  _appointmentStatusController =
+  static final StreamController<Map<String, dynamic>> _appointmentStatusController =
       StreamController<Map<String, dynamic>>.broadcast();
 
   /// appointmentId and status (CONFIRMED or CANCELLED).
   static Stream<Map<String, dynamic>> get onAppointmentStatusChanged =>
       _appointmentStatusController.stream;
 
-  static final StreamController<Map<String, dynamic>>
-  _prescriptionAddedController =
+  static final StreamController<Map<String, dynamic>> _prescriptionAddedController =
       StreamController<Map<String, dynamic>>.broadcast();
 
   /// The new prescription, with its items.
   static Stream<Map<String, dynamic>> get onPrescriptionAdded =>
       _prescriptionAddedController.stream;
 
-  static final StreamController<Map<String, dynamic>>
-  _prescriptionCancelledController =
+  static final StreamController<Map<String, dynamic>> _prescriptionCancelledController =
       StreamController<Map<String, dynamic>>.broadcast();
 
   /// appointmentId and prescriptionId.
@@ -158,6 +165,7 @@ class CallNotificationService {
 
     newSocket.onConnect((_) {
       debugPrint('✅ Telemedicine socket connected as $role');
+      setInBackground(_isInBackground);
       // Rejoins the open chat and loads anything missed while offline.
       _joinActiveChat();
     });
@@ -280,17 +288,9 @@ class CallNotificationService {
 
     _forward(newSocket, 'call_ending_soon', _callEndingSoonController);
     _forward(newSocket, 'appointment_reminder', _appointmentReminderController);
-    _forward(
-      newSocket,
-      'appointment_status_updated',
-      _appointmentStatusController,
-    );
+    _forward(newSocket, 'appointment_status_updated', _appointmentStatusController);
     _forward(newSocket, 'prescription_added', _prescriptionAddedController);
-    _forward(
-      newSocket,
-      'prescription_cancelled',
-      _prescriptionCancelledController,
-    );
+    _forward(newSocket, 'prescription_cancelled', _prescriptionCancelledController);
 
     // Connect only after every listener above is ready.
     newSocket.connect();
@@ -410,9 +410,7 @@ class CallNotificationService {
       enrolleeId: enrolleeId,
     );
     if (target == null) {
-      debugPrint(
-        '❌ Message not sent: no appointmentId, doctorId or enrolleeId',
-      );
+      debugPrint('❌ Message not sent: no appointmentId, doctorId or enrolleeId');
       return false;
     }
 
@@ -466,7 +464,11 @@ class CallNotificationService {
     String event,
     Map<String, dynamic> data,
   ) async {
-    if (_socket == null || !_socket!.connected) {
+    // Answering from a closed app gets here before the socket has connected.
+    for (var i = 0; i < 40 && _socket != null && !isConnected; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+    if (!isConnected) {
       return 'You are offline. Check your network and try again';
     }
 

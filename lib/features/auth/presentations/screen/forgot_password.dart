@@ -6,7 +6,15 @@ import 'package:oceanic/features/auth/presentations/screen/otp_verification_scre
 import 'package:oceanic/presentation/widgets/background_image.dart';
 
 class ForgotPasswordScreen extends ConsumerStatefulWidget {
-  const ForgotPasswordScreen({super.key});
+  const ForgotPasswordScreen({
+    super.key,
+    this.isFirstTime = false,
+    this.initialId = '',
+  });
+
+  /// The same steps, worded for someone setting up their account.
+  final bool isFirstTime;
+  final String initialId;
 
   @override
   ConsumerState<ForgotPasswordScreen> createState() =>
@@ -19,7 +27,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
   @override
   void initState() {
     super.initState();
-    _idController = TextEditingController();
+    _idController = TextEditingController(text: widget.initialId);
   }
 
   @override
@@ -34,9 +42,11 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
     final input = _idController.text.trim();
     if (input.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            'Please enter your Member ID, Doctor ID, Email, or Phone',
+            widget.isFirstTime
+                ? 'Please enter your Member ID'
+                : 'Please enter your Member ID, Doctor ID, Email, or Phone',
           ),
           backgroundColor: Colors.redAccent,
         ),
@@ -53,7 +63,10 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
     if (success) {
       Navigator.of(context).push(
         MaterialPageRoute(
-          builder: (_) => OtpVerificationScreen(identifier: input),
+          builder: (_) => OtpVerificationScreen(
+            identifier: input,
+            isFirstTime: widget.isFirstTime,
+          ),
         ),
       );
     } else {
@@ -156,7 +169,9 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Forgot Password',
+                                widget.isFirstTime
+                                    ? 'Set up your account'
+                                    : 'Forgot Password',
                                 style: TextStyle(
                                   color: scheme.onSurface,
                                   fontSize: 22.sp,
@@ -166,7 +181,9 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                               ),
                               SizedBox(height: 6.h),
                               Text(
-                                'Enter your Member ID, Doctor ID, Email, or Phone to receive a verification code.',
+                                widget.isFirstTime
+                                    ? 'Enter the Member ID on your card. We will send a code to the email or phone number we have for you.'
+                                    : 'Enter your Member ID, Doctor ID, Email, or Phone to receive a verification code.',
                                 style: TextStyle(
                                   color: scheme.onSurface.withValues(
                                     alpha: 0.6,
@@ -178,7 +195,9 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                               SizedBox(height: 24.h),
                               CustomTextField(
                                 controller: _idController,
-                                hint: 'Member ID, Doctor ID, Email, or Phone',
+                                hint: widget.isFirstTime
+                                    ? 'Member ID'
+                                    : 'Member ID, Doctor ID, Email, or Phone',
                                 prefixIcon: Icons.badge_outlined,
                                 textInputAction: TextInputAction.done,
                                 onSubmitted: (_) {
@@ -246,7 +265,9 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                                           ),
                                         )
                                       : Text(
-                                          'SEND RESET CODE',
+                                          widget.isFirstTime
+                                              ? 'SEND CODE'
+                                              : 'SEND RESET CODE',
                                           style: TextStyle(
                                             color: scheme.onPrimary,
                                             fontWeight: FontWeight.bold,

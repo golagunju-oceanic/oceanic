@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:oceanic/features/Telemedicine/data/datasource/call_notification_service.dart';
+import 'package:oceanic/features/Telemedicine/data/datasource/call_ringer.dart';
 import 'package:oceanic/features/auth/presentations/provider/auth_provider.dart';
 
 import '../provider/telemedicine_provider.dart';
@@ -72,7 +74,14 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
 
   void _decline() {
     if (_handled) return;
-    CallNotificationService.respondToCall(callId: widget.callId, accept: false);
+    CallNotificationService.respondToCall(
+      callId: widget.callId,
+      accept: false,
+    ).then((_) {
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        CallRinger.stop(widget.callId);
+      }
+    });
     _close();
   }
 

@@ -1,102 +1,113 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:oceanic/features/health_provider/domain/usecase/provider_usecase.dart';
-import 'package:oceanic/features/health_provider/presentation/provider/provider_provider.dart';
-import 'package:oceanic/features/health_provider/presentation/state/provider_state.dart';
+import 'dart:async';
 
-// import '../../../../core/network/network_exception.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:oceanic/features/health_provider/data/model/provider_filters.dart';
+import 'package:oceanic/features/health_provider/presentation/provider/provider_provider.dart';
+
+import 'package:oceanic/features/health_provider/presentation/state/provider_state.dart';
+import 'package:oceanic/features/policy/presentation/provider/policy_provider.dart'
+    show policyOwnerIdProvider;
 
 class ProviderViewModel extends Notifier<ProviderState> {
-  late final GetProvidersUseCase _getProvidersUseCase;
+  Timer? _searchTimer;
+  bool _disposed = false;
+
+  /// Goes up with every new list, so a slow old answer can't replace a new one.
+  int _request = 0;
 
   @override
   ProviderState build() {
-    _getProvidersUseCase = ref.read(getProvidersUseCaseProvider);
+    // Runs again when a different person logs in, because their plan may
+    // cover other providers.
+    final ownerId = ref.watch(policyOwnerIdProvider);
+    _disposed = false;
+    _request++;
 
-    Future.microtask(() async {
-      print("Calling loadProviders...");
-      await loadProviders();
+    ref.onDispose(() {
+      _disposed = true;
+      _searchTimer?.cancel();
     });
 
-    return const ProviderState();
+    if (ownerId == null) return const ProviderState();
+
+    Future.microtask(loadProviders);
+    return const ProviderState(isLoading: true);
   }
 
   Future<void> loadProviders() async {
+    if (_disposed) return;
+    final request = ++_request;
+    state = state.copyWith(isLoading: true, isLoadingMore: false);
+
     try {
-      print("1. Starting loadProviders");
-
-      state = state.copyWith(isLoading: true, error: null);
-
-      print("2. Calling use case");
-
-      final providers = await _getProvidersUseCase();
-
-      print("3. Returned from use case");
-      print("Providers: ${providers.length}");
+      final response = await ref.read(getProvidersUseCaseProvider)(
+        search: state.searchQuery,
+        filters: state.filters,
+      );
+      if (_disposed || request != _request) return;
 
       state = state.copyWith(
         isLoading: false,
-        providers: providers,
-        filteredProviders: providers,
+        providers: response.providers,
+        response: response,
       );
-
-      print("4. State updated");
-    } catch (e, stack) {
-      print("ERROR: $e");
-      print(stack);
-
-      state = state.copyWith(isLoading: false, error: e.toString());
+    } catch (error) {
+      if (_disposed || request != _request) return;
+      state = state.copyWith(isLoading: false, error: error.toString());
     }
   }
 
-  // Future<void> loadProviders() async {
-  //   try {
-  //     state = state.copyWith(isLoading: true, error: null);
+  Future<void> loadMore() async {
+    if (_disposed || state.isLoading || state.isLoadingMore) return;
+    if (!state.hasMore) return;
 
-  //     final providers = await _getProvidersUseCase();
+    final request = _request;
+    state = state.copyWith(isLoadingMore: true);
 
-  //     print("Loaded providers: ${providers.length}");
+    try {
+      final response = await ref.read(getProvidersUseCaseProvider)(
+        search: state.searchQuery,
+        filters: state.filters,
+        page: (state.response?.page ?? 1) + 1,
+      );
+      if (_disposed || request != _request) return;
 
-  //     state = state.copyWith(
-  //       isLoading: false,
-  //       providers: providers,
-  //       filteredProviders: providers,
-  //     );
-  //     print("State providers: ${state.providers.length}");
-  //     print("State filtered: ${state.filteredProviders.length}");
-  //   } catch (e) {
-  //     String message = "Something went wrong";
-
-  //     if (e is NetworkException) {
-  //       message = e.message;
-  //     }
-
-  //     state = state.copyWith(isLoading: false, error: message);
-  //   }
-  // }
-
-  Future<void> refresh() async {
-    await loadProviders();
-  }
-
-  void search(String value) {
-    final query = value.trim().toLowerCase();
-
-    if (query.isEmpty) {
       state = state.copyWith(
-        searchQuery: '',
-        filteredProviders: state.providers,
+        isLoadingMore: false,
+        providers: [...state.providers, ...response.providers],
+        response: response,
       );
-
-      return;
+    } catch (_) {
+      if (_disposed || request != _request) return;
+      // The button stays, so the enrollee can try again.
+      state = state.copyWith(isLoadingMore: false);
     }
+  }
 
-    final filtered = state.providers.where((provider) {
-      return provider.name.toLowerCase().contains(query) ||
-          (provider.address ?? '').toLowerCase().contains(query) ||
-          (provider.city ?? '').toLowerCase().contains(query) ||
-          (provider.category ?? '').toLowerCase().contains(query);
-    }).toList();
+  Future<void> refresh() => loadProviders();
 
-    state = state.copyWith(searchQuery: query, filteredProviders: filtered);
+  /// Waits until typing stops, then searches on the server.
+  void search(String value) {
+    _searchTimer?.cancel();
+    final query = value.trim();
+    if (query == state.searchQuery) return;
+
+    _searchTimer = Timer(const Duration(milliseconds: 400), () {
+      if (_disposed) return;
+      state = state.copyWith(searchQuery: query);
+      loadProviders();
+    });
+  }
+
+  void applyFilters(ProviderFilters filters) {
+    state = state.copyWith(filters: filters);
+    loadProviders();
+  }
+
+  /// Clears the search and every filter, with a single request.
+  void clearAll() {
+    _searchTimer?.cancel();
+    state = state.copyWith(searchQuery: '', filters: const ProviderFilters());
+    loadProviders();
   }
 }

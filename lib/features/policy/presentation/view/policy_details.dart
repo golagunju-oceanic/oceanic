@@ -165,130 +165,126 @@ class _PolicyDetailsScreenState extends ConsumerState<PolicyDetailsScreen> {
                 _buildTopBar(scheme: scheme, isDark: isDark),
                 Expanded(
                   child: RefreshIndicator(
-                    onRefresh: () =>
-                        ref.read(policyProvider.notifier).loadPolicy(),
-                    child: RefreshIndicator(
-                      onRefresh: () => ref
-                          .read(policyProvider.notifier)
-                          .loadPolicy(forceRefresh: true),
-                      child: SingleChildScrollView(
-                        physics: const AlwaysScrollableScrollPhysics(
-                          parent: BouncingScrollPhysics(),
-                        ),
-                        padding: EdgeInsets.fromLTRB(20.w, 8.h, 20.w, 100.h),
-                        child: Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 560),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                // =================================
-                                // MEMBER CARD (from overview.memberCard)
-                                // =================================
-                                if (card != null) ...[
-                                  _buildMemberCard(
-                                    card: card,
-                                    scheme: scheme,
-                                    isDark: isDark,
-                                  ),
-                                  SizedBox(height: 28.h),
-                                ],
+                    onRefresh: () => ref
+                        .read(policyProvider.notifier)
+                        .loadPolicy(forceRefresh: true),
+                    child: SingleChildScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(
+                        parent: BouncingScrollPhysics(),
+                      ),
+                      padding: EdgeInsets.fromLTRB(20.w, 8.h, 20.w, 100.h),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 560),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // =================================
+                              // MEMBER CARD (from overview.memberCard)
+                              // =================================
+                              if (card != null) ...[
+                                _buildMemberCard(
+                                  card: card,
+                                  scheme: scheme,
+                                  isDark: isDark,
+                                ),
+                                SizedBox(height: 28.h),
+                              ],
 
-                                // =================================
-                                // ASSIGNED HEALTH PLAN
-                                // =================================
-                                if (overview?.plan != null) ...[
-                                  _buildSectionHeader(
-                                    title: 'Your health plan',
-                                    subtitle:
-                                        'The plan assigned to your membership',
-                                    scheme: scheme,
-                                  ),
-                                  SizedBox(height: 14.h),
-                                  _buildPlanSummary(
-                                    overview: overview!,
-                                    scheme: scheme,
-                                    isDark: isDark,
-                                  ),
-                                  SizedBox(height: 30.h),
-                                ],
-
-                                // =================================
-                                // POLICY INFORMATION
-                                // =================================
-                                if (overview != null) ...[
-                                  _buildSectionHeader(
-                                    title: 'Policy information',
-                                    subtitle:
-                                        'Your membership and policy record details',
-                                    scheme: scheme,
-                                  ),
-                                  SizedBox(height: 14.h),
-                                  _buildPolicyInformation(
-                                    overview: overview,
-                                    scheme: scheme,
-                                    isDark: isDark,
-                                  ),
-                                  SizedBox(height: 30.h),
-                                ],
-
-                                // =================================
-                                // BENEFITS
-                                // =================================
+                              // =================================
+                              // ASSIGNED HEALTH PLAN
+                              // =================================
+                              if (overview?.plan != null) ...[
                                 _buildSectionHeader(
-                                  title: 'Healthcare benefits',
+                                  title: 'Your health plan',
                                   subtitle:
-                                      'Configured services, coverage and benefit limits',
+                                      'The plan assigned to your membership',
                                   scheme: scheme,
                                 ),
                                 SizedBox(height: 14.h),
-                                _buildBenefitsSection(
-                                  benefits: benefits,
+                                _buildPlanSummary(
+                                  overview: overview!,
                                   scheme: scheme,
                                   isDark: isDark,
                                 ),
                                 SizedBox(height: 30.h),
+                              ],
 
-                                // =================================
-                                // UTILIZATION (counts, not balances)
-                                // =================================
-                                if (utilization != null) ...[
-                                  _buildSectionHeader(
-                                    title: 'Your activity',
-                                    subtitle:
-                                        'Total recorded claims and authorizations',
-                                    scheme: scheme,
-                                  ),
-                                  SizedBox(height: 14.h),
-                                  _buildUtilizationCards(
-                                    utilization: utilization,
-                                    scheme: scheme,
-                                    isDark: isDark,
-                                  ),
-                                  SizedBox(height: 30.h),
-                                ],
-
-                                // =================================
-                                // BENEFICIARIES
-                                // =================================
+                              // =================================
+                              // POLICY INFORMATION
+                              // =================================
+                              if (overview != null) ...[
                                 _buildSectionHeader(
-                                  title: 'Beneficiaries',
+                                  title: 'Policy information',
                                   subtitle:
-                                      '${dependants.length} ${dependants.length == 1 ? 'person' : 'people'} linked to your plan',
+                                      'Your membership and policy record details',
                                   scheme: scheme,
                                 ),
                                 SizedBox(height: 14.h),
-                                _buildBeneficiariesCard(
-                                  dependants: dependants,
+                                _buildPolicyInformation(
+                                  overview: overview,
                                   scheme: scheme,
                                   isDark: isDark,
                                 ),
+                                SizedBox(height: 30.h),
                               ],
-                            ),
+
+                              // =================================
+                              // BENEFITS
+                              // =================================
+                              _buildSectionHeader(
+                                title: 'Healthcare benefits',
+                                subtitle:
+                                    'What your plan covers and the limits',
+                                scheme: scheme,
+                              ),
+                              SizedBox(height: 14.h),
+                              _buildBenefitsSection(
+                                benefits: benefits,
+                                scheme: scheme,
+                                isDark: isDark,
+                              ),
+                              SizedBox(height: 30.h),
+
+                              // =================================
+                              // UTILIZATION (counts, not balances)
+                              // =================================
+                              if (utilization != null) ...[
+                                _buildSectionHeader(
+                                  title: 'Your activity',
+                                  subtitle:
+                                      'Total recorded claims and authorizations',
+                                  scheme: scheme,
+                                ),
+                                SizedBox(height: 14.h),
+                                _buildUtilizationCards(
+                                  utilization: utilization,
+                                  scheme: scheme,
+                                  isDark: isDark,
+                                ),
+                                SizedBox(height: 30.h),
+                              ],
+
+                              // =================================
+                              // BENEFICIARIES
+                              // =================================
+                              _buildSectionHeader(
+                                title: 'Beneficiaries',
+                                subtitle:
+                                    '${dependants.length} ${dependants.length == 1 ? 'person' : 'people'} linked to your plan',
+                                scheme: scheme,
+                              ),
+                              SizedBox(height: 14.h),
+                              _buildBeneficiariesCard(
+                                dependants: dependants,
+                                scheme: scheme,
+                                isDark: isDark,
+                              ),
+                            ],
                           ),
                         ),
                       ),
-                    ), // SingleChildScrollView
+                    ),
                   ), // RefreshIndicator
                 ), // Expanded
               ],
@@ -805,7 +801,7 @@ class _PolicyDetailsScreenState extends ConsumerState<PolicyDetailsScreen> {
         Padding(
           padding: EdgeInsets.only(bottom: 12.h),
           child: Text(
-            '${items.length} configured benefit ${items.length == 1 ? 'record' : 'records'}',
+            '${items.length} ${items.length == 1 ? 'benefit' : 'benefits'}',
             style: TextStyle(
               fontSize: 12.sp,
               fontWeight: FontWeight.w600,
@@ -832,7 +828,7 @@ class _PolicyDetailsScreenState extends ConsumerState<PolicyDetailsScreen> {
               label: Text(
                 _showAllBenefits
                     ? 'Show fewer benefits'
-                    : 'View all ${items.length} benefit records',
+                    : 'View all ${items.length} benefits',
               ),
             ),
           ),
@@ -897,27 +893,15 @@ class _PolicyDetailsScreenState extends ConsumerState<PolicyDetailsScreen> {
     required ColorScheme scheme,
     required bool isDark,
   }) {
-    final title = benefit.description?.trim().isNotEmpty == true
-        ? benefit.description!.trim()
-        : 'Benefit ID ${benefit.benefitId}';
+    final description = benefit.description?.trim() ?? '';
+    final limit = benefit.limitText?.trim() ?? '';
+    final appliesTo = benefit.applicableTo?.trim().replaceAll('_', ' ') ?? '';
 
-    // Display raw coverage metadata; the ERP's status values
-    // have not yet been verified as covered/excluded flags.
+    // "both" means everyone on the plan, so it isn't worth a line.
     final details = <String>[
-      if (benefit.coverageStatus?.trim().isNotEmpty == true)
-        'Coverage status: ${benefit.coverageStatus}',
-      if (benefit.limitAmount != null) 'Amount limit: ${benefit.limitAmount}',
-      if (benefit.limitCount != null) 'Count limit: ${benefit.limitCount}',
-      if (benefit.limitPeriod?.trim().isNotEmpty == true)
-        'Limit period: ${benefit.limitPeriod}',
-      if (benefit.limitType?.trim().isNotEmpty == true)
-        'Limit type: ${benefit.limitType}',
-      if (benefit.applicableTo?.trim().isNotEmpty == true)
-        'Applies to: ${benefit.applicableTo}',
-      if (benefit.capStrategy?.trim().isNotEmpty == true)
-        'Cap strategy: ${benefit.capStrategy}',
-      if (benefit.isUnlimitedOverride == true) 'Unlimited override: Yes',
-      if (benefit.hasOverride) 'Policy-specific override applied',
+      if (description.isNotEmpty) description,
+      if (appliesTo.isNotEmpty && appliesTo.toLowerCase() != 'both')
+        'Applies to: $appliesTo',
     ];
 
     return Container(
@@ -938,7 +922,7 @@ class _PolicyDetailsScreenState extends ConsumerState<PolicyDetailsScreen> {
               SizedBox(width: 10.w),
               Expanded(
                 child: Text(
-                  title,
+                  benefit.title,
                   style: TextStyle(
                     fontSize: 13.sp,
                     fontWeight: FontWeight.w700,
@@ -948,8 +932,19 @@ class _PolicyDetailsScreenState extends ConsumerState<PolicyDetailsScreen> {
               ),
             ],
           ),
+          if (limit.isNotEmpty) ...[
+            SizedBox(height: 8.h),
+            Text(
+              limit,
+              style: TextStyle(
+                fontSize: 12.5.sp,
+                fontWeight: FontWeight.w600,
+                color: scheme.primary,
+              ),
+            ),
+          ],
           if (details.isNotEmpty) ...[
-            SizedBox(height: 12.h),
+            SizedBox(height: 8.h),
             for (final detail in details) ...[
               Text(
                 detail,

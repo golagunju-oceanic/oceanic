@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 import 'package:flutter/foundation.dart';
 import 'package:oceanic/features/Telemedicine/data/datasource/call_notification_service.dart';
+import 'package:oceanic/features/Telemedicine/data/datasource/call_ringer.dart';
 import 'package:oceanic/features/Telemedicine/data/models/agora_token_response.dart';
 import 'package:oceanic/features/Telemedicine/data/models/chat_message_model.dart';
 import 'package:oceanic/features/Telemedicine/domain/usecase/telemidicine_usecase.dart';
@@ -230,7 +231,11 @@ class TelemedicineViewModel extends ChangeNotifier {
     );
 
     if (!await _askForMicrophone()) {
-      CallNotificationService.respondToCall(callId: callId, accept: false);
+      await CallNotificationService.respondToCall(
+        callId: callId,
+        accept: false,
+      );
+      _stopRinger(callId);
       if (_active(session)) {
         _finish('Allow microphone access to answer calls', failed: true);
       }
@@ -243,9 +248,17 @@ class TelemedicineViewModel extends ChangeNotifier {
       callId: callId,
       accept: true,
     );
+    // Only now, when the server knows the answer. See CallRinger.stop.
+    _stopRinger(callId);
     if (error != null && _active(session)) _finish(error, failed: true);
 
     await connecting;
+  }
+
+  void _stopRinger(String callId) {
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      unawaited(CallRinger.stop(callId));
+    }
   }
 
   /// Everything here runs at once, before any waiting, so that the call screen
