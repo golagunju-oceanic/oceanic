@@ -6,12 +6,16 @@ class ResetPasswordUseCase {
   ResetPasswordUseCase(this.repository);
 
   Future<void> call({
-    required String token,
-    required String password,
+    required String newPassword,
+    String? resetToken,
+    String? identifier,
+    String? otp,
   }) {
-    return repository.resetPassword(
-      token: token,
-      password: password,
+    return repository.completePasswordReset(
+      newPassword: newPassword,
+      resetToken: resetToken,
+      identifier: identifier,
+      otp: otp,
     );
   }
 }

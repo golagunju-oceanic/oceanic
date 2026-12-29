@@ -25,7 +25,7 @@ ThemeData lightTheme() => ThemeData(
   cardColor: kLightSurface,
   dividerColor: kLightDivider,
   textTheme: Typography.englishLike2018.apply(
-    fontSizeFactor: 1.sp,
+    // fontSizeFactor: 1.sp,
     bodyColor: kLightTextPrimary,
     displayColor: kLightTextPrimary,
   ),
@@ -50,7 +50,7 @@ ThemeData darkTheme() => ThemeData(
   scaffoldBackgroundColor: kDarkBackground,
   colorScheme: const ColorScheme.dark(
     primary: kDarkPrimary,
-    secondary: kDarkSecondary,
+    // secondary: kDarkSecondary,
     tertiary: kDarkAccent,
     surface: kDarkSurface,
     onPrimary: kDarkTextOnPrimary,
@@ -59,7 +59,7 @@ ThemeData darkTheme() => ThemeData(
   cardColor: kDarkSurface,
   dividerColor: kDarkDivider,
   textTheme: Typography.englishLike2018.apply(
-    fontSizeFactor: 1.sp,
+    // fontSizeFactor: 1.sp,
     bodyColor: kDarkTextPrimary,
     displayColor: kDarkTextPrimary,
   ),

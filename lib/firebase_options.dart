@@ -56,7 +56,6 @@ class DefaultFirebaseOptions {
     projectId: 'oceanic-test-77f80',
     storageBucket: 'oceanic-test-77f80.firebasestorage.app',
   );
-
   static const FirebaseOptions ios = FirebaseOptions(
     apiKey: 'AIzaSyBOVCmyOgWGZURfn4fXRkxRQbKcjz3EotE',
     appId: '1:151141982970:ios:039852517a2c7400ee9f43',
@@ -65,7 +64,6 @@ class DefaultFirebaseOptions {
     storageBucket: 'oceanic-test-77f80.firebasestorage.app',
     iosBundleId: 'com.oceanichealth.oceanic',
   );
-
   static const FirebaseOptions macos = FirebaseOptions(
     apiKey: 'AIzaSyBOVCmyOgWGZURfn4fXRkxRQbKcjz3EotE',
     appId: '1:151141982970:ios:039852517a2c7400ee9f43',

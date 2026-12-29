@@ -1,190 +1,323 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:oceanic/core/constants/app_colors.dart';
-import 'package:oceanic/presentation/features/home/viewmodel/auth_screen_provider.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:oceanic/features/auth/presentations/provider/auth_provider.dart';
+import 'package:oceanic/features/auth/presentations/screen/otp_verification_screen.dart';
+import 'package:oceanic/presentation/widgets/background_image.dart';
 
-class ForgotPasswordScreen extends ConsumerWidget {
+class ForgotPasswordScreen extends ConsumerStatefulWidget {
   const ForgotPasswordScreen({super.key});
 
-  final Color primaryPurple = const Color(0xFF4A368C);
+  @override
+  ConsumerState<ForgotPasswordScreen> createState() =>
+      _ForgotPasswordScreenState();
+}
+
+class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
+  late final TextEditingController _idController;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  void initState() {
+    super.initState();
+    _idController = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _idController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleSendResetLink() async {
+    FocusScope.of(context).unfocus();
+
+    final input = _idController.text.trim();
+    if (input.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Please enter your Member ID, Doctor ID, Email, or Phone',
+          ),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+
+    final success = await ref
+        .read(authProvider.notifier)
+        .requestPasswordResetOtp(input);
+
+    if (!mounted) return;
+
+    if (success) {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => OtpVerificationScreen(identifier: input),
+        ),
+      );
+    } else {
+      final error =
+          ref.read(authProvider).error ??
+          'Failed to send verification code. Please try again.';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error), backgroundColor: Colors.redAccent),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+
     final state = ref.watch(authProvider);
     final viewModel = ref.read(authProvider.notifier);
+
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, color: Colors.white),
+          icon: Icon(
+            Icons.arrow_back_ios_new_rounded,
+            color: scheme.onSurface,
+            size: 20.r,
+          ),
           onPressed: () => Navigator.of(context).pop(),
         ),
       ),
       body: Stack(
         children: [
-          Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  const Color(0xff0065A9),
-                  const Color.fromARGB(171, 61, 170, 243),
-                ],
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-              ),
-            ),
-            height: double.infinity,
-            width: double.infinity,
-          ),
-          Positioned(
-            top: 100,
-            left: 0,
-            right: 0,
-            bottom: 0,
+          const Positioned.fill(child: BackgroundImage()),
+          Positioned.fill(
             child: Container(
               decoration: BoxDecoration(
-                image: DecorationImage(
-                  image: const AssetImage('assets/images/bg_img.jpg'),
-                  fit: BoxFit.cover,
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: !isDark
+                      ? [
+                          Colors.black.withValues(alpha: 0.08),
+                          Colors.transparent,
+                          Colors.black.withValues(alpha: 0.25),
+                        ]
+                      : [
+                          Colors.white.withValues(alpha: 0.10),
+                          Colors.transparent,
+                          Colors.black.withValues(alpha: 0.35),
+                        ],
                 ),
               ),
             ),
           ),
-
           SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 24.0,
-                vertical: 20.0,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const SizedBox(height: 100),
-
-                  const SizedBox(height: 60),
-
-                  Container(
-                    padding: const EdgeInsets.all(24),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.9),
-                      borderRadius: BorderRadius.circular(16),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Colors.black12,
-                          blurRadius: 10,
-                          offset: Offset(0, 4),
-                        ),
-                      ],
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                return SingleChildScrollView(
+                  physics: const ClampingScrollPhysics(),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: 24.w,
+                    vertical: 12.h,
+                  ),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: constraints.maxHeight - 24.h,
                     ),
                     child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Text(
-                          'Forgot Password',
-                          style: TextStyle(
-                            color: kNavyBlue,
-                            fontSize: 24,
-                            fontWeight: FontWeight.bold,
+                        Container(
+                          padding: EdgeInsets.all(22.r),
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? scheme.surface.withValues(alpha: 0.92)
+                                : Colors.white.withValues(alpha: 0.90),
+                            borderRadius: BorderRadius.circular(22.r),
+                            border: Border.all(
+                              color: scheme.onSurface.withValues(
+                                alpha: isDark ? 0.08 : 0.05,
+                              ),
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(
+                                  alpha: isDark ? 0.20 : 0.06,
+                                ),
+                                blurRadius: 18.r,
+                                offset: Offset(0, 6.h),
+                              ),
+                            ],
                           ),
-                        ),
-
-                        const SizedBox(height: 40),
-
-                        // Using the CustomTextField from your previous code
-                        const CustomTextField(
-                          hint: 'Member ID or Email',
-                          prefixIcon: Icons.person,
-                        ),
-
-                        const SizedBox(height: 24),
-                        Column(
-                          children: [
-                            Text(
-                              'Receive verification code via:',
-                              style: TextStyle(
-                                color: kLightPrimary,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 15,
-                              ),
-                            ),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                RadioGroup<String>(
-                                  groupValue: state.verificationMethod,
-                                  onChanged: (val) =>
-                                      viewModel.setVerificationMethod(val!),
-                                  child: Row(
-                                    children: [
-                                      Radio<String>(
-                                        value: 'email',
-                                        activeColor: kLightPrimary,
-                                      ),
-                                      const Text(
-                                        'Email',
-                                        style: TextStyle(color: Colors.black87),
-                                      ),
-                                      const SizedBox(width: 20),
-                                      Radio<String>(
-                                        value: 'sms',
-                                        activeColor: kLightPrimary,
-                                      ),
-                                      const Text(
-                                        'SMS',
-                                        style: TextStyle(color: Colors.black87),
-                                      ),
-                                    ],
-                                  ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Forgot Password',
+                                style: TextStyle(
+                                  color: scheme.onSurface,
+                                  fontSize: 22.sp,
+                                  fontWeight: FontWeight.bold,
+                                  letterSpacing: -0.3,
                                 ),
-                              ],
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 24),
-
-                        // Submit Button
-                        SizedBox(
-                          width: double.infinity, // Full width button
-                          height: 50,
-                          child: ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: kNavyBlue,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(8),
                               ),
-                              elevation: 2,
-                            ),
-                            onPressed: () {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'Reset link sent! Please check your email or SMS.',
+                              SizedBox(height: 6.h),
+                              Text(
+                                'Enter your Member ID, Doctor ID, Email, or Phone to receive a verification code.',
+                                style: TextStyle(
+                                  color: scheme.onSurface.withValues(
+                                    alpha: 0.6,
                                   ),
-                                  backgroundColor: Colors.green,
+                                  fontSize: 12.5.sp,
+                                  height: 1.35,
                                 ),
-                              );
-                            },
-                            child: const Text(
-                              'SEND RESET LINK',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 16,
-                                letterSpacing: 1.2,
                               ),
-                            ),
+                              SizedBox(height: 24.h),
+                              CustomTextField(
+                                controller: _idController,
+                                hint: 'Member ID, Doctor ID, Email, or Phone',
+                                prefixIcon: Icons.badge_outlined,
+                                textInputAction: TextInputAction.done,
+                                onSubmitted: (_) {
+                                  if (!state.isLoading) {
+                                    _handleSendResetLink();
+                                  }
+                                },
+                              ),
+                              SizedBox(height: 20.h),
+                              Text(
+                                'Receive verification code via:',
+                                style: TextStyle(
+                                  color: scheme.onSurface,
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 12.5.sp,
+                                ),
+                              ),
+                              SizedBox(height: 8.h),
+                              Row(
+                                children: [
+                                  _buildOptionChip(
+                                    label: 'Email',
+                                    icon: Icons.email_outlined,
+                                    isSelected:
+                                        state.verificationMethod == 'email',
+                                    onTap: () => viewModel
+                                        .setVerificationMethod('email'),
+                                    scheme: scheme,
+                                  ),
+                                  SizedBox(width: 12.w),
+                                  _buildOptionChip(
+                                    label: 'SMS',
+                                    icon: Icons.sms_outlined,
+                                    isSelected:
+                                        state.verificationMethod == 'sms',
+                                    onTap: () =>
+                                        viewModel.setVerificationMethod('sms'),
+                                    scheme: scheme,
+                                  ),
+                                ],
+                              ),
+                              SizedBox(height: 26.h),
+                              SizedBox(
+                                width: double.infinity,
+                                height: 48.h,
+                                child: ElevatedButton(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: scheme.primary,
+                                    foregroundColor: scheme.onPrimary,
+                                    elevation: 0,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14.r),
+                                    ),
+                                  ),
+                                  onPressed: state.isLoading
+                                      ? null
+                                      : _handleSendResetLink,
+                                  child: state.isLoading
+                                      ? SizedBox(
+                                          width: 20.r,
+                                          height: 20.r,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2.r,
+                                            color: scheme.onPrimary,
+                                          ),
+                                        )
+                                      : Text(
+                                          'SEND RESET CODE',
+                                          style: TextStyle(
+                                            color: scheme.onPrimary,
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 14.sp,
+                                            letterSpacing: 0.8,
+                                          ),
+                                        ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
                   ),
-                ],
-              ),
+                );
+              },
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildOptionChip({
+    required String label,
+    required IconData icon,
+    required bool isSelected,
+    required VoidCallback onTap,
+    required ColorScheme scheme,
+  }) {
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12.r),
+        child: Container(
+          padding: EdgeInsets.symmetric(vertical: 10.h),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? scheme.primary.withValues(alpha: 0.12)
+                : scheme.onSurface.withValues(alpha: 0.04),
+            borderRadius: BorderRadius.circular(12.r),
+            border: Border.all(
+              color: isSelected ? scheme.primary : Colors.transparent,
+              width: 1.5,
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 16.r,
+                color: isSelected
+                    ? scheme.primary
+                    : scheme.onSurface.withValues(alpha: 0.6),
+              ),
+              SizedBox(width: 6.w),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12.sp,
+                  fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                  color: isSelected
+                      ? scheme.primary
+                      : scheme.onSurface.withValues(alpha: 0.7),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -195,36 +328,75 @@ class CustomTextField extends StatelessWidget {
   final IconData prefixIcon;
   final bool obscureText;
   final Widget? suffixIcon;
+  final TextEditingController controller;
+  final TextInputAction? textInputAction;
+  final ValueChanged<String>? onSubmitted;
+  final List<String>? autofillHints;
+  final TextInputType? keyboardType;
 
   const CustomTextField({
     super.key,
     required this.hint,
     required this.prefixIcon,
+    required this.controller,
     this.obscureText = false,
     this.suffixIcon,
+    this.textInputAction,
+    this.onSubmitted,
+    this.autofillHints,
+    this.keyboardType,
   });
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(6),
-        boxShadow: const [
-          BoxShadow(color: Colors.black12, blurRadius: 4, offset: Offset(0, 2)),
-        ],
+        color: isDark
+            ? scheme.onSurface.withValues(alpha: 0.06)
+            : scheme.onSurface.withValues(alpha: 0.035),
+        borderRadius: BorderRadius.circular(14.r),
+        border: Border.all(
+          color: scheme.onSurface.withValues(alpha: isDark ? 0.12 : 0.07),
+        ),
       ),
       child: TextField(
+        controller: controller,
         obscureText: obscureText,
-        style: const TextStyle(fontSize: 14),
+        textInputAction: textInputAction,
+        keyboardType: keyboardType,
+        onSubmitted: onSubmitted,
+        autofillHints: autofillHints,
+        cursorColor: scheme.primary,
+        style: TextStyle(
+          fontSize: 13.sp,
+          height: 1.2,
+          fontWeight: FontWeight.w500,
+          color: scheme.onSurface,
+        ),
         decoration: InputDecoration(
           hintText: hint,
-          hintStyle: TextStyle(color: Colors.grey.shade400),
-          prefixIcon: Icon(prefixIcon, color: const Color(0xFF4A368C)),
+          hintStyle: TextStyle(
+            fontSize: 13.sp,
+            fontWeight: FontWeight.w400,
+            color: scheme.onSurface.withValues(alpha: 0.40),
+          ),
+          prefixIcon: Padding(
+            padding: EdgeInsets.symmetric(horizontal: 14.w),
+            child: Icon(prefixIcon, size: 21.r, color: scheme.primary),
+          ),
+          prefixIconConstraints: BoxConstraints(minWidth: 48.w),
           suffixIcon: suffixIcon,
           border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(vertical: 16),
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          contentPadding: EdgeInsets.symmetric(
+            horizontal: 14.w,
+            vertical: 15.h,
+          ),
         ),
       ),
     );

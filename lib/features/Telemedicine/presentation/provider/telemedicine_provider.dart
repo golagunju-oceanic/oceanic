@@ -1,43 +1,31 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
-import 'package:oceanic/core/provider/core_provider.dart';
-import 'package:oceanic/features/Telemedicine/data/datasource/remote_datasource.dart';
-import 'package:oceanic/features/Telemedicine/data/repository/repository_impl.dart';
+import 'package:oceanic/core/provider/core_provider.dart'; // Contains apiClientProvider & dioProvider
+import 'package:oceanic/features/Telemedicine/data/datasource/telemedicine_remote_data_source.dart';
+import 'package:oceanic/features/Telemedicine/data/repository/telemedicine_repository_impl.dart';
 import 'package:oceanic/features/Telemedicine/domain/repository/telemedicine_repository.dart';
 import 'package:oceanic/features/Telemedicine/domain/usecase/telemidicine_usecase.dart';
-import 'package:oceanic/features/Telemedicine/presentation/state/telemedicine_state.dart';
 import '../viewmodel/telemedicine_viewmodel.dart';
 
-
-final telemedicineRemoteDatasourceProvider =
+// Uses your app's core apiClientProvider:
+final telemedicineRemoteDataSourceProvider =
     Provider<TelemedicineRemoteDataSource>((ref) {
-  return TelemedicineRemoteDataSource(
-    ref.read(apiClientProvider),
-  );
+      final client = ref.watch(apiClientProvider);
+      return TelemedicineRemoteDataSourceImpl(client);
+    });
+
+final telemedicineRepositoryProvider = Provider<TelemedicineRepository>((ref) {
+  final remote = ref.watch(telemedicineRemoteDataSourceProvider);
+  return TelemedicineRepositoryImpl(remote);
 });
 
-final telemedicineRepositoryProvider =
-    Provider<TelemedicineRepository>((ref) {
-  return TelemedicineRepositoryImpl(
-    ref.read(
-      telemedicineRemoteDatasourceProvider,
-    ),
-  );
+final telemedicineUseCaseProvider = Provider<TelemedicineUseCase>((ref) {
+  final repo = ref.watch(telemedicineRepositoryProvider);
+  return TelemedicineUseCase(repo);
 });
 
-final generateTokenUseCaseProvider =
-    Provider((ref) {
-  return GenerateTokenUseCase(
-    ref.read(
-      telemedicineRepositoryProvider,
-    ),
-  );
-});
-
-final telemedicineProvider = StateNotifierProvider<
-    TelemedicineViewModel,
-    TelemedicineState>((ref) {
-  return TelemedicineViewModel(
-    ref.read(generateTokenUseCaseProvider),
-  );
-});
+final telemedicineViewModelProvider =
+    ChangeNotifierProvider<TelemedicineViewModel>((ref) {
+      final useCase = ref.watch(telemedicineUseCaseProvider);
+      return TelemedicineViewModel(useCase);
+    });
