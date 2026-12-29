@@ -1,3 +1,4 @@
+import 'package:oceanic/features/account/terms_agreement.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
@@ -14,6 +15,14 @@ class CustomBottomNavBar extends StatefulWidget {
 
 class _CustomBottomNavBarState extends State<CustomBottomNavBar> {
   int _selectedIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) askForTerms(context);
+    });
+  }
 
   final List<_BottomNavItem> _items = const [
     _BottomNavItem(
