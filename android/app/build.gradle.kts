@@ -29,7 +29,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.flowva.app"
+        applicationId = "com.oceanichealthng.app"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode

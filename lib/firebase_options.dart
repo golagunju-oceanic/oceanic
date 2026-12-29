@@ -51,7 +51,7 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions android = FirebaseOptions(
     apiKey: 'AIzaSyBRh50PORKg7bnyJs7Ny3xqpS6RujL-FJ8',
-    appId: '1:151141982970:android:6aaf2c256eeacde9ee9f43',
+    appId: '1:151141982970:android:6811fccc57b43e7aee9f43',
     messagingSenderId: '151141982970',
     projectId: 'oceanic-test-77f80',
     storageBucket: 'oceanic-test-77f80.firebasestorage.app',
