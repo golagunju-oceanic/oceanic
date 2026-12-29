@@ -1,3 +1,4 @@
+import 'package:oceanic/features/Telemedicine/data/datasource/telemedicine_config.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -46,7 +47,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         .replaceFirst(RegExp(r'^/+'), '')
         .replaceFirst(RegExp(r'^media/', caseSensitive: false), '');
 
-    return 'https://staging.oceanichealth.com/media/$cleanPath';
+    return '$mediaBaseUrl/$cleanPath';
   }
 
   /// Formats Nigerian phone numbers to standard international +234 format

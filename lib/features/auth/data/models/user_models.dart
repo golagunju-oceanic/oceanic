@@ -1,3 +1,4 @@
+import 'package:oceanic/features/Telemedicine/data/datasource/telemedicine_config.dart';
 import 'plan_model.dart';
 
 class UserModel {
@@ -106,7 +107,7 @@ class UserModel {
     }
 
     final path = clean.startsWith('/') ? clean.substring(1) : clean;
-    return 'https://staging.oceanichealth.com/media/$path';
+    return '$mediaBaseUrl/$path';
   }
 
   String get displayName {
