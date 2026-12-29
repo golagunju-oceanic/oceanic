@@ -1,14 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:oceanic/features/auth/data/models/login_request.dart';
 import 'package:oceanic/features/auth/presentations/provider/auth_provider.dart';
 import 'package:oceanic/features/auth/presentations/screen/auth_screen.dart';
+import 'package:oceanic/features/doctor/presentation/screens/doctor_appointments_screen.dart';
 import 'package:oceanic/presentation/widgets/background_image.dart';
+import 'package:oceanic/presentation/widgets/bottom_nav_bar.dart';
 
 class ResetPasswordScreen extends ConsumerStatefulWidget {
   final String identifier;
 
-  const ResetPasswordScreen({super.key, required this.identifier});
+  final bool isFirstTime;
+
+  const ResetPasswordScreen({
+    super.key,
+    required this.identifier,
+    this.isFirstTime = false,
+  });
 
   @override
   ConsumerState<ResetPasswordScreen> createState() =>
@@ -35,8 +44,8 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
     final password = _passwordController.text.trim();
     final confirm = _confirmPasswordController.text.trim();
 
-    if (password.length < 6) {
-      _showError('Password must be at least 6 characters long');
+    if (password.length < 8) {
+      _showError('Password must be at least 8 characters long');
       return;
     }
 
@@ -52,13 +61,44 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
     if (!mounted) return;
 
     if (success) {
-      _showSuccessDialog();
+      if (widget.isFirstTime) {
+        await _signIn(password);
+      } else {
+        _showSuccessDialog();
+      }
     } else {
       final error =
           ref.read(authProvider).error ??
           'Failed to reset password. Please try again.';
       _showError(error);
     }
+  }
+
+  /// They have just proved who they are, so don't make them type it all again.
+  Future<void> _signIn(String password) async {
+    await ref
+        .read(authProvider.notifier)
+        .login(LoginRequest(identifier: widget.identifier, password: password));
+    if (!mounted) return;
+
+    final state = ref.read(authProvider);
+    if (state.error != null || !state.isAuthenticated) {
+      // The password is saved. Let them sign in from the login screen.
+      _showSuccessDialog();
+      return;
+    }
+
+    final isDoctor =
+        (state.user?.isDoctor ?? false) ||
+        state.user?.role.toUpperCase() == 'DOCTOR';
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(
+        builder: (_) => isDoctor
+            ? const DoctorAppointmentsScreen()
+            : const CustomBottomNavBar(),
+      ),
+      (route) => false,
+    );
   }
 
   void _showError(String message) {
@@ -86,7 +126,9 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
             ),
             SizedBox(height: 16.h),
             Text(
-              'Password Reset Successful!',
+              widget.isFirstTime
+                  ? 'Your password is set'
+                  : 'Password Reset Successful!',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 18.sp,
@@ -212,7 +254,9 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        'Set New Password',
+                        widget.isFirstTime
+                            ? 'Create your password'
+                            : 'Set New Password',
                         style: TextStyle(
                           color: scheme.onSurface,
                           fontSize: 20.sp,
@@ -222,7 +266,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
                       ),
                       SizedBox(height: 6.h),
                       Text(
-                        'Your new password must be at least 6 characters long.',
+                        'Use at least 8 characters. Your surname won\'t be accepted.',
                         style: TextStyle(
                           color: scheme.onSurface.withValues(alpha: 0.6),
                           fontSize: 12.sp,
@@ -279,7 +323,9 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
                                   ),
                                 )
                               : Text(
-                                  'RESET PASSWORD',
+                                  widget.isFirstTime
+                                      ? 'SAVE AND SIGN IN'
+                                      : 'RESET PASSWORD',
                                   style: TextStyle(
                                     fontSize: 14.sp,
                                     fontWeight: FontWeight.bold,

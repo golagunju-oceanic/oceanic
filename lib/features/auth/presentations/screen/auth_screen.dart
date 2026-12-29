@@ -491,6 +491,36 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
 
                                   SizedBox(height: 12.h),
 
+                                  // FIRST-TIME SETUP
+                                  Center(
+                                    child: TextButton(
+                                      onPressed: state.isLoading
+                                          ? null
+                                          : () => Navigator.of(context).push(
+                                              MaterialPageRoute(
+                                                builder: (_) =>
+                                                    ForgotPasswordScreen(
+                                                      isFirstTime: true,
+                                                      initialId:
+                                                          memberIdController
+                                                              .text
+                                                              .trim(),
+                                                    ),
+                                              ),
+                                            ),
+                                      child: Text(
+                                        'First time here? Set up your account',
+                                        style: TextStyle(
+                                          fontSize: 12.5.sp,
+                                          fontWeight: FontWeight.w700,
+                                          color: scheme.primary,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+
+                                  SizedBox(height: 6.h),
+
                                   // TERMS & PRIVACY POLICY NOTICE
                                   Center(
                                     child: Text.rich(
