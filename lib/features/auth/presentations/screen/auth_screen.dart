@@ -400,8 +400,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                                 : loginUser,
                                             style: ElevatedButton.styleFrom(
                                               elevation: 0,
-                                              backgroundColor:Colors.red,
-                                              //  scheme.primary,
+                                              backgroundColor: scheme.primary,
                                               foregroundColor: scheme.onPrimary,
                                               disabledBackgroundColor: scheme
                                                   .primary
@@ -525,8 +524,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                   Center(
                                     child: Text.rich(
                                       TextSpan(
-                                        text:
-                                            'Please read our ',
+                                        text: 'Please read our ',
                                         style: TextStyle(
                                           fontSize: 11.sp,
                                           height: 1.4,
