@@ -67,7 +67,7 @@ class CallRinger {
         handle: data['callType'] == 'VIDEO'
             ? 'Video consultation'
             : 'Audio consultation',
-        type: data['callType'] == 'VIDEO' ? 1 : 0,
+        type: 0,
         // The server gives up after 45 seconds too.
         duration: 45000,
         // The server sends its own "Missed call".
