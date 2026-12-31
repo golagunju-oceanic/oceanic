@@ -177,7 +177,7 @@ class _TelemedicineHubScreenState extends ConsumerState<TelemedicineHubScreen> {
                               shape: BoxShape.circle,
                             ),
                             child: const Icon(
-                              Icons.video_call_rounded,
+                              Icons.medical_services_outlined,
                               color: Colors.white,
                               size: 24,
                             ),
@@ -195,7 +195,7 @@ class _TelemedicineHubScreenState extends ConsumerState<TelemedicineHubScreen> {
                       ),
                       SizedBox(height: 10.h),
                       Text(
-                        "Schedule a 30-minute consultation or message available specialists.",
+                        "Book a 15-minute audio call or chat with a doctor.",
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.85),
                           fontSize: 12.sp,
@@ -255,7 +255,7 @@ class _TelemedicineHubScreenState extends ConsumerState<TelemedicineHubScreen> {
                 ),
                 SizedBox(height: 4.h),
                 Text(
-                  "Chat, send pictures, or review medical prescriptions anytime.",
+                  "Your past messages. You can write only during a booked chat or a call.",
                   style: TextStyle(
                     fontSize: 11.5.sp,
                     color: scheme.onSurface.withValues(alpha: 0.55),
@@ -367,7 +367,7 @@ class _TelemedicineHubScreenState extends ConsumerState<TelemedicineHubScreen> {
                             ),
                           ),
                           subtitle: Text(
-                            "$specialty • Tap to chat",
+                            "$specialty • Tap to read",
                             style: TextStyle(
                               fontSize: 11.5.sp,
                               color: scheme.onSurface.withValues(alpha: 0.55),
@@ -475,7 +475,11 @@ class _TelemedicineHubScreenState extends ConsumerState<TelemedicineHubScreen> {
                                   alpha: 0.12,
                                 ),
                                 child: Icon(
-                                  apt.isVideo ? Icons.videocam : Icons.call,
+                                  apt.isChat
+                                      ? Icons.chat_rounded
+                                      : apt.isVideo
+                                      ? Icons.videocam
+                                      : Icons.call,
                                   color: scheme.primary,
                                   size: 18.r,
                                 ),
@@ -495,7 +499,7 @@ class _TelemedicineHubScreenState extends ConsumerState<TelemedicineHubScreen> {
                                     ),
                                     SizedBox(height: 2.h),
                                     Text(
-                                      "$dateStr at $timeStr (${apt.durationMinutes} mins)",
+                                      "${apt.typeLabel}, $dateStr at $timeStr",
                                       style: TextStyle(
                                         color: scheme.onSurface.withValues(
                                           alpha: 0.55,
@@ -593,7 +597,11 @@ class _TelemedicineHubScreenState extends ConsumerState<TelemedicineHubScreen> {
                       final isCancelled = apt.isCancelled;
                       final isCompleted = apt.isCompleted;
 
-                      return Container(
+                      // Opens the prescriptions and lab results too.
+                      return InkWell(
+                        onTap: () => _viewAppointmentDetails(apt),
+                        borderRadius: BorderRadius.circular(14.r),
+                        child: Container(
                         padding: EdgeInsets.symmetric(
                           horizontal: 14.w,
                           vertical: 10.h,
@@ -659,7 +667,7 @@ class _TelemedicineHubScreenState extends ConsumerState<TelemedicineHubScreen> {
                               ),
                               onPressed: () => _openChat(apt),
                               child: Text(
-                                "View Chat",
+                                "Messages",
                                 style: TextStyle(
                                   fontSize: 11.5.sp,
                                   color: const Color(0xFF00A884),
@@ -669,6 +677,7 @@ class _TelemedicineHubScreenState extends ConsumerState<TelemedicineHubScreen> {
                             ),
                           ],
                         ),
+                      ),
                       );
                     },
                   ),

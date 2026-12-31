@@ -13,6 +13,7 @@ import 'package:oceanic/features/Telemedicine/presentation/telemedicine_push.dar
 import 'package:oceanic/presentation/features/home/view/splash_screen.dart';
 
 import 'firebase_options.dart';
+import 'core/network/friendly_errors.dart';
 import 'core/cache/hive_cache_service.dart';
 import 'package:flutter/foundation.dart';
 
@@ -38,6 +39,7 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  useFriendlyErrors();
 
 
    await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);

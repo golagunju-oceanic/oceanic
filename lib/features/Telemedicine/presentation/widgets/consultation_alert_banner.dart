@@ -111,7 +111,7 @@ class _ConsultationAlertBannerState
               ),
               const Spacer(),
               Text(
-                widget.appointment.type,
+                widget.appointment.typeLabel,
                 style: const TextStyle(
                   color: Colors.white70,
                   fontSize: 12,
@@ -139,32 +139,6 @@ class _ConsultationAlertBannerState
           const SizedBox(height: 12),
           Row(
             children: [
-              // WhatsApp Chat Button
-              Expanded(
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    side: const BorderSide(color: Colors.white54),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  icon: const Icon(Icons.chat, size: 16),
-                  label: const Text("Chat"),
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => ChatScreen(
-                          appointment: widget.appointment,
-                          isDoctor: widget.isDoctor,
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-              const SizedBox(width: 10),
               // Call Now Button
               Expanded(
                 child: ElevatedButton.icon(
@@ -178,14 +152,26 @@ class _ConsultationAlertBannerState
                     ),
                   ),
                   icon: Icon(
-                    widget.appointment.isVideo ? Icons.videocam : Icons.call,
+                    widget.appointment.isChat ? Icons.chat_rounded : Icons.call,
                     size: 16,
                   ),
-                  label: const Text(
-                    "Join Call",
-                    style: TextStyle(fontWeight: FontWeight.bold),
+                  label: Text(
+                    widget.appointment.isChat ? "Open chat" : "Join call",
+                    style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                   onPressed: () {
+                    if (widget.appointment.isChat) {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => ChatScreen(
+                            appointment: widget.appointment,
+                            isDoctor: widget.isDoctor,
+                          ),
+                        ),
+                      );
+                      return;
+                    }
                     final callVm = ref.read(telemedicineViewModelProvider);
                     callVm.startCallRing(widget.appointment.id);
 

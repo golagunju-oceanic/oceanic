@@ -16,6 +16,7 @@ import 'provider/telemedicine_provider.dart';
 import 'screens/chat_screen.dart';
 import 'screens/connected_call_screen.dart';
 import 'screens/telemedicine_screen.dart';
+import 'widgets/consultation_files.dart';
 import 'widgets/e_prescription_view.dart';
 import 'package:oceanic/features/authorization/presentation/view/authorization_screen.dart';
 
@@ -179,7 +180,10 @@ class TelemedicinePush with WidgetsBindingObserver {
     switch (data['type']) {
       case 'prescription_added' || 'prescription_cancelled'
           when appointmentId != null:
-        await showEPrescriptions(context, appointmentId);
+        await showEPrescriptions(context, appointmentId, isDoctor: isDoctor);
+
+      case 'file_added' when appointmentId != null:
+        await showConsultationFiles(context, appointmentId, isDoctor: isDoctor);
 
       case 'chat_message' when !isDoctor:
         final booking = container.read(telemedicineBookingViewModelProvider);

@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../../presentation/widgets/attachments.dart' show fullFileUrl;
+
 class ChatMessageModel {
   final String id;
   final String? doctorId;
@@ -8,6 +10,7 @@ class ChatMessageModel {
   final String content;
   final String? fileUrl;
   final String? fileType; // "IMAGE" | "FILE"
+  final String? fileName;
   final DateTime sentAt;
   final DateTime? readAt;
 
@@ -19,6 +22,7 @@ class ChatMessageModel {
     required this.content,
     this.fileUrl,
     this.fileType,
+    this.fileName,
     required this.sentAt,
     this.readAt,
   });
@@ -32,7 +36,7 @@ class ChatMessageModel {
       (fileUrl != null && _isImageUrl(fileUrl!));
 
   static bool _isImageUrl(String url) {
-    final lower = url.toLowerCase();
+    final lower = url.split('?').first.toLowerCase();
     return lower.endsWith('.jpg') ||
         lower.endsWith('.jpeg') ||
         lower.endsWith('.png') ||
@@ -50,6 +54,7 @@ class ChatMessageModel {
     String text = json['content']?.toString() ?? '';
     String? fUrl;
     String? fType;
+    String? fName;
 
     // Check if content is a JSON payload with an attachment
     if (text.startsWith('{') && text.endsWith('}')) {
@@ -58,6 +63,7 @@ class ChatMessageModel {
         text = decoded['text']?.toString() ?? '';
         fUrl = decoded['fileUrl']?.toString();
         fType = decoded['fileType']?.toString();
+        fName = decoded['fileName']?.toString();
       } catch (_) {}
     }
 
@@ -67,8 +73,9 @@ class ChatMessageModel {
       enrolleeId: json['enrolleeId']?.toString(),
       senderType: (json['senderType']?.toString() ?? 'ENROLLEE').toUpperCase(),
       content: text,
-      fileUrl: fUrl ?? json['fileUrl']?.toString(),
+      fileUrl: fullFileUrl(fUrl ?? json['fileUrl']?.toString()),
       fileType: fType ?? json['fileType']?.toString(),
+      fileName: fName,
       sentAt: parsedDate,
       readAt: json['readAt'] != null
           ? DateTime.tryParse(json['readAt'].toString())

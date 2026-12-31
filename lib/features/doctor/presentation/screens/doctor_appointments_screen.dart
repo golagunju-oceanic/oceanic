@@ -1046,8 +1046,8 @@ class _DoctorMessagesTab extends ConsumerWidget {
               doctorId: vm.profile?.id ?? '',
               patientId: p.id,
               appointmentDate: DateTime.now(),
-              durationMinutes: 30,
-              type: 'VIDEO',
+              durationMinutes: 15,
+              type: 'CHAT',
               status: 'CONFIRMED',
             ),
           ),
@@ -1095,7 +1095,7 @@ class _DoctorMessagesTab extends ConsumerWidget {
               ),
             ),
             subtitle: Text(
-              "ID: ${p.memberId} • Tap to message",
+              "ID: ${p.memberId} • Tap to read",
               style: TextStyle(
                 fontSize: 11.5.sp,
                 color: scheme.onSurface.withValues(alpha: 0.55),
@@ -1507,7 +1507,11 @@ class _ModernAppointmentCard extends StatelessWidget {
                   radius: 20.r,
                   backgroundColor: scheme.primary.withValues(alpha: 0.12),
                   child: Icon(
-                    apt.isVideo ? Icons.videocam : Icons.call,
+                    apt.isChat
+                        ? Icons.chat_rounded
+                        : apt.isVideo
+                        ? Icons.videocam
+                        : Icons.call,
                     color: scheme.primary,
                     size: 18.r,
                   ),
@@ -1527,7 +1531,7 @@ class _ModernAppointmentCard extends StatelessWidget {
                       ),
                       SizedBox(height: 2.h),
                       Text(
-                        "$dateStr • $timeStr (${apt.durationMinutes} mins)",
+                        "${apt.typeLabel} • $dateStr • $timeStr",
                         style: TextStyle(
                           color: scheme.onSurface.withValues(alpha: 0.6),
                           fontSize: 11.sp,
@@ -1571,7 +1575,10 @@ class _ModernAppointmentCard extends StatelessWidget {
                         padding: EdgeInsets.symmetric(vertical: 7.h),
                       ),
                       icon: const Icon(Icons.chat_bubble_outline, size: 14),
-                      label: Text("Chat", style: TextStyle(fontSize: 11.5.sp)),
+                      label: Text(
+                        "Messages",
+                        style: TextStyle(fontSize: 11.5.sp),
+                      ),
                       onPressed: onChat,
                     ),
                   ),
@@ -1610,19 +1617,23 @@ class _ModernAppointmentCard extends StatelessWidget {
                               padding: EdgeInsets.symmetric(vertical: 7.h),
                             ),
                             icon: Icon(
-                              apt.isVideo ? Icons.videocam : Icons.call,
+                              apt.isChat
+                                  ? Icons.chat_rounded
+                                  : apt.isVideo
+                                  ? Icons.videocam
+                                  : Icons.call,
                               color: Colors.white,
                               size: 15.r,
                             ),
                             label: Text(
-                              "Call",
+                              apt.isChat ? "Start chat" : "Call",
                               style: TextStyle(
                                 color: Colors.white,
                                 fontWeight: FontWeight.bold,
                                 fontSize: 11.5.sp,
                               ),
                             ),
-                            onPressed: onCall,
+                            onPressed: apt.isChat ? onChat : onCall,
                           ),
                   ),
                 ],

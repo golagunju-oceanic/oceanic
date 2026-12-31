@@ -32,7 +32,7 @@ class TelemedicineBookingViewModel extends ChangeNotifier {
   DoctorSlotModel? _selectedSlot;
   DoctorSlotModel? get selectedSlot => _selectedSlot;
 
-  String _consultationType = 'VIDEO';
+  String _consultationType = 'AUDIO';
   String get consultationType => _consultationType;
 
   List<AppointmentModel> _appointments = [];
@@ -63,7 +63,7 @@ class TelemedicineBookingViewModel extends ChangeNotifier {
     fetchSlotsForDate(_selectedDate);
   }
 
-  // 3. Fetch 24/7 Available 30-min Slots for Selected Date
+  // 3. Fetch 24/7 Available 15-minute Slots for Selected Date
   Future<void> fetchSlotsForDate(DateTime date) async {
     if (_selectedDoctor == null) return;
 
@@ -96,10 +96,26 @@ class TelemedicineBookingViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Where to deliver medicine. Null until the form is complete.
+  Map<String, String>? _address;
+  Map<String, String>? get address => _address;
+
+  void setAddress(Map<String, String>? address) {
+    _address = address;
+    notifyListeners();
+  }
+
   // 4. Book Selected Appointment
   Future<AppointmentModel?> confirmBooking({String? reason}) async {
     if (_selectedDoctor == null || _selectedSlot == null) {
       _errorMessage = 'Please select a doctor and a time slot';
+      notifyListeners();
+      return null;
+    }
+
+    final address = _address;
+    if (address == null) {
+      _errorMessage = 'Enter your delivery address';
       notifyListeners();
       return null;
     }
@@ -114,6 +130,7 @@ class TelemedicineBookingViewModel extends ChangeNotifier {
         startAt: _selectedSlot!.startAt,
         type: _consultationType,
         reason: reason,
+        address: address,
       );
 
       final booked = await _bookingUseCase.book(request);

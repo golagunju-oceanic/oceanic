@@ -12,7 +12,7 @@ Future<void> showEPrescriptionForm(
 ) async {
   final messenger = ScaffoldMessenger.of(context);
 
-  final sent = await showModalBottomSheet<bool>(
+  final sent = await showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -22,8 +22,8 @@ Future<void> showEPrescriptionForm(
     builder: (_) => _EPrescriptionForm(appointmentId: appointmentId),
   );
 
-  if (sent == true) {
-    messenger.showSnackBar(const SnackBar(content: Text('Prescription sent')));
+  if (sent != null) {
+    messenger.showSnackBar(SnackBar(content: Text(sent)));
   }
 }
 
@@ -42,6 +42,8 @@ class _DrugFields {
     duration,
     instructions,
   ];
+
+  bool get isBlank => all.every((field) => field.text.trim().isEmpty);
 
   Map<String, dynamic> toJson() => {
     'drugName': name.text.trim(),
@@ -73,6 +75,7 @@ class _EPrescriptionFormState extends ConsumerState<_EPrescriptionForm> {
   final _formKey = GlobalKey<FormState>();
   final _diagnosis = TextEditingController();
   final _notes = TextEditingController();
+  final _lab = TextEditingController();
   final List<_DrugFields> _drugs = [_DrugFields()];
 
   /// The same for every tap of Send on this form, so a slow network and a
@@ -96,6 +99,7 @@ class _EPrescriptionFormState extends ConsumerState<_EPrescriptionForm> {
   void dispose() {
     _diagnosis.dispose();
     _notes.dispose();
+    _lab.dispose();
     for (final drug in _drugs) {
       drug.dispose();
     }
@@ -105,6 +109,7 @@ class _EPrescriptionFormState extends ConsumerState<_EPrescriptionForm> {
   bool get _hasText => [
     _diagnosis,
     _notes,
+    _lab,
     for (final drug in _drugs) ...drug.all,
   ].any((controller) => controller.text.trim().isNotEmpty);
 
@@ -115,7 +120,7 @@ class _EPrescriptionFormState extends ConsumerState<_EPrescriptionForm> {
       final discard = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
-          title: const Text('Discard prescription?'),
+          title: const Text('Discard this?'),
           content: const Text('It has not been sent to the patient.'),
           actions: [
             TextButton(
@@ -132,7 +137,7 @@ class _EPrescriptionFormState extends ConsumerState<_EPrescriptionForm> {
       if (discard != true) return;
     }
 
-    if (mounted) Navigator.pop(context, false);
+    if (mounted) Navigator.pop(context);
   }
 
   void _removeDrug(int index) {
@@ -151,7 +156,7 @@ class _EPrescriptionFormState extends ConsumerState<_EPrescriptionForm> {
     });
 
     try {
-      await ref
+      final response = await ref
           .read(apiClientProvider)
           .post(
             '/telemedicine/appointments/${widget.appointmentId}/e-prescriptions',
@@ -159,10 +164,16 @@ class _EPrescriptionFormState extends ConsumerState<_EPrescriptionForm> {
               'requestId': _requestId,
               'diagnosis': _diagnosis.text.trim(),
               'notes': _notes.text.trim(),
-              'items': _drugs.map((drug) => drug.toJson()).toList(),
+              'labInvestigation': _lab.text.trim(),
+              'items': [
+                for (final drug in _drugs)
+                  if (!drug.isBlank) drug.toJson(),
+              ],
             },
           );
-      if (mounted) Navigator.pop(context, true);
+      if (mounted) {
+        Navigator.pop(context, '${response.data['message'] ?? 'Sent'}');
+      }
     } catch (e) {
       // The form stays open with everything the doctor typed.
       if (!mounted) return;
@@ -180,6 +191,7 @@ class _EPrescriptionFormState extends ConsumerState<_EPrescriptionForm> {
     bool required = true,
     int maxLength = 100,
     int maxLines = 1,
+    _DrugFields? drug,
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -199,10 +211,15 @@ class _EPrescriptionFormState extends ConsumerState<_EPrescriptionForm> {
           counterText: '',
           border: const OutlineInputBorder(),
         ),
-        validator: (value) =>
-            required && (value == null || value.trim().isEmpty)
-            ? '$label is required'
-            : null,
+        validator: (value) {
+          if (!required || (value != null && value.trim().isNotEmpty)) {
+            return null;
+          }
+          // An empty drug is left out when there is a lab investigation.
+          final canSkip =
+              drug != null && drug.isBlank && _lab.text.trim().isNotEmpty;
+          return canSkip ? null : '$label is required';
+        },
       ),
     );
   }
@@ -232,10 +249,25 @@ class _EPrescriptionFormState extends ConsumerState<_EPrescriptionForm> {
                 ),
               ],
             ),
-            _field(drug.name, 'Drug name', maxLength: 200),
-            _field(drug.dosage, 'Dosage', hint: 'e.g. 500 mg, 1 tablet'),
-            _field(drug.frequency, 'How often', hint: 'e.g. Twice daily'),
-            _field(drug.duration, 'For how long', hint: 'e.g. 5 days'),
+            _field(drug.name, 'Drug name', maxLength: 200, drug: drug),
+            _field(
+              drug.dosage,
+              'Dosage',
+              hint: 'e.g. 500 mg, 1 tablet',
+              drug: drug,
+            ),
+            _field(
+              drug.frequency,
+              'How often',
+              hint: 'e.g. Twice daily',
+              drug: drug,
+            ),
+            _field(
+              drug.duration,
+              'For how long',
+              hint: 'e.g. 5 days',
+              drug: drug,
+            ),
             _field(
               drug.instructions,
               'How to use it',
@@ -272,7 +304,10 @@ class _EPrescriptionFormState extends ConsumerState<_EPrescriptionForm> {
                 padding: const EdgeInsets.fromLTRB(16, 8, 4, 0),
                 child: Row(
                   children: [
-                    Text('Prescription', style: theme.textTheme.titleLarge),
+                    Text(
+                      'Prescription or lab test',
+                      style: theme.textTheme.titleLarge,
+                    ),
                     const Spacer(),
                     IconButton(
                       tooltip: 'Close',
@@ -295,6 +330,18 @@ class _EPrescriptionFormState extends ConsumerState<_EPrescriptionForm> {
                         maxLength: 500,
                         maxLines: 3,
                       ),
+                      _field(
+                        _lab,
+                        'Lab investigation',
+                        hint: 'e.g. I suspect malaria. Please do an MP test',
+                        required: false,
+                        maxLength: 2000,
+                        maxLines: 4,
+                      ),
+                      const Text(
+                        'For a lab test only, leave the drug below empty.',
+                      ),
+                      const SizedBox(height: 12),
                       for (var i = 0; i < _drugs.length; i++) _drugCard(i),
                       if (_drugs.length < _maxDrugs)
                         OutlinedButton.icon(
@@ -330,7 +377,7 @@ class _EPrescriptionFormState extends ConsumerState<_EPrescriptionForm> {
                   width: double.infinity,
                   child: FilledButton(
                     onPressed: _sending ? null : _send,
-                    child: Text(_sending ? 'Sending...' : 'Send to patient'),
+                    child: Text(_sending ? 'Sending...' : 'Send'),
                   ),
                 ),
               ),
