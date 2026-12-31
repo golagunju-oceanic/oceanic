@@ -72,6 +72,20 @@ class TelemedicineViewModel extends ChangeNotifier {
   bool _isVideoDisabled = false;
   bool get isVideoDisabled => _isVideoDisabled;
 
+  /// Calls start with sound only. This is true once both people agreed to
+  /// video.
+  bool _isVideoOn = false;
+  bool get isVideoOn => _isVideoOn;
+
+  /// This person asked for video and is waiting for the answer.
+  bool _isAskingForVideo = false;
+  bool get isAskingForVideo => _isAskingForVideo;
+
+  /// The other person asked for video and is waiting for an answer.
+  bool _isAskedForVideo = false;
+  bool get isAskedForVideo => _isAskedForVideo;
+  Timer? _videoAskTimer;
+
   bool _isSpeakerOn = false;
   bool get isSpeakerOn => _isSpeakerOn;
 
@@ -151,7 +165,25 @@ class TelemedicineViewModel extends ChangeNotifier {
       CallNotificationService.onPrescriptionAdded.listen((event) {
         if (!_isThisCall(event)) return;
         _hasPrescription = true;
-        _showNotice('A prescription was sent');
+        _showNotice(
+          event['status'] == 'PENDING'
+              ? 'A prescription was sent for approval'
+              : 'The doctor sent a lab investigation',
+        );
+      }),
+      CallNotificationService.onPrescriptionUpdated.listen((event) {
+        if (!_isThisCall(event)) return;
+        _showNotice(
+          event['status'] == 'APPROVED'
+              ? 'The prescription was approved'
+              : 'The prescription was not approved',
+        );
+      }),
+      CallNotificationService.onVideoRequested.listen((event) {
+        if (_isThisCall(event)) _videoWasRequested();
+      }),
+      CallNotificationService.onVideoAnswered.listen((event) {
+        if (_isThisCall(event)) _videoWasAnswered(event['accepted'] == true);
       }),
       CallNotificationService.onNewChatMessage.listen((data) {
         _chatMessages.add(ChatMessageModel.fromJson(data));
@@ -270,6 +302,9 @@ class TelemedicineViewModel extends ChangeNotifier {
     _currentAppointmentId = appointmentId;
     _isMuted = false;
     _isVideoDisabled = false;
+    _isVideoOn = false;
+    _isAskingForVideo = false;
+    _isAskedForVideo = false;
     _isSpeakerOn = false;
     _hasPrescription = false;
     _chatMessages.clear();
@@ -339,25 +374,7 @@ class TelemedicineViewModel extends ChangeNotifier {
 
       if (isVideo) {
         await engine.enableVideo();
-        await _optional(
-          'video size',
-          () => engine.setVideoEncoderConfiguration(
-            const VideoEncoderConfiguration(
-              // Clear enough for a consultation and light on mobile data.
-              dimensions: VideoDimensions(width: 640, height: 360),
-              frameRate: 15,
-              // On a weak network, lowers sharpness and motion together
-              // instead of freezing.
-              degradationPreference: DegradationPreference.maintainBalanced,
-            ),
-          ),
-        );
-        await _optional(
-          'audio fallback',
-          () => engine.setRemoteSubscribeFallbackOption(
-            StreamFallbackOptions.streamFallbackOptionAudioOnly,
-          ),
-        );
+        await _setVideoQuality(engine);
         if (hasCamera) {
           await engine.startPreview();
         } else {
@@ -388,15 +405,10 @@ class TelemedicineViewModel extends ChangeNotifier {
       if (!_active(session)) return;
 
       _isSpeakerOn = isVideo;
+      _isVideoOn = isVideo;
       _isVideoDisabled = isVideo && !hasCamera;
       if (isVideo) {
-        _localVideo = VideoViewController(
-          rtcEngine: engine,
-          canvas: const VideoCanvas(
-            uid: 0,
-            renderMode: RenderModeType.renderModeHidden,
-          ),
-        );
+        _localVideo = _createLocalVideo(engine);
       }
       notifyListeners();
     } catch (error) {
@@ -550,6 +562,163 @@ class TelemedicineViewModel extends ChangeNotifier {
     }
   }
 
+  // ===========================================================================
+  // AUDIO TO VIDEO
+  // ===========================================================================
+
+  Future<bool> _hasCamera() async {
+    if ((await Permission.camera.request()).isGranted) return true;
+    _showNotice('Allow camera access to use video');
+    return false;
+  }
+
+  void _stopAsking() {
+    _videoAskTimer?.cancel();
+    _isAskingForVideo = false;
+    _isAskedForVideo = false;
+  }
+
+  /// Asks the other person to turn this call into a video call.
+  Future<void> askForVideo() async {
+    final session = _session;
+    final appointmentId = _currentAppointmentId;
+    if (appointmentId == null ||
+        _status != ConsultationStatus.connected ||
+        _isVideoOn ||
+        _isAskingForVideo) {
+      return;
+    }
+    if (_isAskedForVideo) return answerVideo(true);
+    if (!await _hasCamera() || !_active(session)) return;
+
+    _isAskingForVideo = true;
+    notifyListeners();
+    final error = await CallNotificationService.requestVideo(appointmentId);
+    if (!_active(session) || !_isAskingForVideo) return;
+    if (error != null) {
+      _stopAsking();
+      _showNotice(error);
+      return;
+    }
+    _videoAskTimer?.cancel();
+    _videoAskTimer = Timer(const Duration(seconds: 30), () {
+      if (!_active(session) || !_isAskingForVideo) return;
+      _stopAsking();
+      _showNotice('No answer. The call stays on audio');
+    });
+  }
+
+  void _videoWasRequested() {
+    // Both asked at once, or the other phone rejoined a video call.
+    if (_isVideoOn || _isAskingForVideo) {
+      unawaited(answerVideo(true));
+      return;
+    }
+    _isAskedForVideo = true;
+    _videoAskTimer?.cancel();
+    _videoAskTimer = Timer(const Duration(seconds: 30), () {
+      if (_disposed) return;
+      _isAskedForVideo = false;
+      notifyListeners();
+    });
+    notifyListeners();
+  }
+
+  /// Answers the other person's request.
+  Future<void> answerVideo(bool accept) async {
+    final session = _session;
+    final appointmentId = _currentAppointmentId;
+    if (appointmentId == null) return;
+
+    final agreed = accept && await _hasCamera();
+    if (!_active(session)) return;
+    _videoAskTimer?.cancel();
+    _isAskedForVideo = false;
+    notifyListeners();
+
+    // The server then tells both phones, which is when the cameras turn on.
+    final error = await CallNotificationService.answerVideo(
+      appointmentId,
+      agreed,
+    );
+    if (error != null && _active(session)) _showNotice(error);
+  }
+
+  void _videoWasAnswered(bool accepted) {
+    final wasAsking = _isAskingForVideo;
+    _stopAsking();
+    if (accepted) {
+      unawaited(_startVideo());
+    } else {
+      if (wasAsking) _showNotice('The other person prefers audio for now');
+      notifyListeners();
+    }
+  }
+
+  Future<void> _startVideo() async {
+    final session = _session;
+    final engine = _engine;
+    if (engine == null || _isVideoOn) return;
+    _isVideoOn = true;
+
+    try {
+      await engine.enableVideo();
+      await _setVideoQuality(engine);
+      if (!_active(session)) return;
+      await engine.startPreview();
+      await engine.updateChannelMediaOptions(
+        const ChannelMediaOptions(
+          publishCameraTrack: true,
+          autoSubscribeVideo: true,
+        ),
+      );
+      if (!_active(session)) return;
+
+      _isVideoDisabled = false;
+      _localVideo = _createLocalVideo(engine);
+      // People hold a video call away from the ear.
+      _isSpeakerOn = true;
+      notifyListeners();
+      await _optional('speaker', () => engine.setEnableSpeakerphone(true));
+    } catch (error) {
+      debugPrint('❌ Could not start video: $error');
+      if (!_active(session)) return;
+      _isVideoOn = false;
+      _showNotice('Video could not start. The call stays on audio');
+    }
+  }
+
+  Future<void> _setVideoQuality(RtcEngine engine) async {
+    await _optional(
+      'video size',
+      () => engine.setVideoEncoderConfiguration(
+        const VideoEncoderConfiguration(
+          // Clear enough for a consultation and light on mobile data.
+          dimensions: VideoDimensions(width: 640, height: 360),
+          frameRate: 15,
+          // On a weak network, lowers sharpness and motion together
+          // instead of freezing.
+          degradationPreference: DegradationPreference.maintainBalanced,
+        ),
+      ),
+    );
+    await _optional(
+      'audio fallback',
+      () => engine.setRemoteSubscribeFallbackOption(
+        StreamFallbackOptions.streamFallbackOptionAudioOnly,
+      ),
+    );
+  }
+
+  VideoViewController _createLocalVideo(RtcEngine engine) =>
+      VideoViewController(
+        rtcEngine: engine,
+        canvas: const VideoCanvas(
+          uid: 0,
+          renderMode: RenderModeType.renderModeHidden,
+        ),
+      );
+
   Future<void> toggleSpeaker() async {
     _isSpeakerOn = !_isSpeakerOn;
     notifyListeners();
@@ -558,13 +727,15 @@ class TelemedicineViewModel extends ChangeNotifier {
 
   Future<void> switchCamera() async => _engine?.switchCamera();
 
-  /// Returns false if the message was not saved.
-  Future<bool> sendLiveChatMessage(String text) async {
+  /// Sends text, or a file already uploaded to this consultation. Returns
+  /// null when it was saved, or the reason it was not.
+  Future<String?> sendLiveChatMessage(String text, {String? fileId}) async {
     final appointmentId = _currentAppointmentId;
-    if (text.trim().isEmpty || appointmentId == null) return false;
-    return CallNotificationService.sendChatMessage(
+    if (appointmentId == null) return 'The call has ended';
+    return CallNotificationService.sendChat(
       appointmentId: appointmentId,
-      content: text.trim(),
+      content: text,
+      fileId: fileId,
     );
   }
 
@@ -628,6 +799,9 @@ class TelemedicineViewModel extends ChangeNotifier {
     _remoteVideo = null;
     _remoteUid = null;
     _remoteVideoOn = false;
+    _isVideoOn = false;
+    _isAskingForVideo = false;
+    _isAskedForVideo = false;
     _isReconnecting = false;
     _isWeakNetwork = false;
     _isAudioOnlyFallback = false;
@@ -659,6 +833,7 @@ class TelemedicineViewModel extends ChangeNotifier {
   void _stopTimers() {
     _clock?.cancel();
     _noticeTimer?.cancel();
+    _videoAskTimer?.cancel();
     _endsAt = null;
     _notice = null;
     if (!_disposed) timeLeft.value = null;

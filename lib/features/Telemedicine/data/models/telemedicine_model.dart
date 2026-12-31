@@ -197,7 +197,7 @@ class AppointmentModel {
   final String patientId;
   final DateTime appointmentDate;
   final int durationMinutes;
-  final String type; // "VIDEO" | "AUDIO"
+  final String type; // "AUDIO" | "CHAT". Old ones can be "VIDEO"
   final String
   status; // "PENDING" | "CONFIRMED" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED" | "MISSED"
   final String? reason;
@@ -227,6 +227,13 @@ class AppointmentModel {
 
   bool get isVideo => type.toUpperCase() == 'VIDEO';
   bool get isAudio => type.toUpperCase() == 'AUDIO';
+  bool get isChat => type.toUpperCase() == 'CHAT';
+
+  String get typeLabel => isChat
+      ? 'Chat'
+      : isVideo
+      ? 'Video call'
+      : 'Audio call';
   bool get isConfirmed => status == 'CONFIRMED';
   bool get isInProgress => status == 'IN_PROGRESS';
   bool get isCompleted => status == 'COMPLETED';
@@ -260,7 +267,7 @@ class AppointmentModel {
       durationMinutes: json['durationMinutes'] is int
           ? json['durationMinutes'] as int
           : int.tryParse(json['durationMinutes']?.toString() ?? '30') ?? 30,
-      type: (json['type']?.toString() ?? 'VIDEO').toUpperCase(),
+      type: (json['type']?.toString() ?? 'AUDIO').toUpperCase(),
       status: (json['status']?.toString() ?? 'CONFIRMED').toUpperCase(),
       reason: json['reason']?.toString(),
       notes: json['notes']?.toString(),

@@ -108,6 +108,53 @@ class CallNotificationService {
   static Stream<Map<String, dynamic>> get onPrescriptionCancelled =>
       _prescriptionCancelledController.stream;
 
+  static final StreamController<Map<String, dynamic>> _prescriptionUpdatedController =
+      StreamController<Map<String, dynamic>>.broadcast();
+
+  /// An admin approved or refused a prescription. Has its new status.
+  static Stream<Map<String, dynamic>> get onPrescriptionUpdated =>
+      _prescriptionUpdatedController.stream;
+
+  static final StreamController<Map<String, dynamic>> _chatJoinedController =
+      StreamController<Map<String, dynamic>>.broadcast();
+
+  /// doctorId, enrolleeId and session. session is null when nobody may write.
+  static Stream<Map<String, dynamic>> get onChatJoined =>
+      _chatJoinedController.stream;
+
+  static final StreamController<Map<String, dynamic>> _chatStartedController =
+      StreamController<Map<String, dynamic>>.broadcast();
+
+  /// The doctor joined a chat consultation, so its 15 minutes have begun.
+  static Stream<Map<String, dynamic>> get onChatStarted =>
+      _chatStartedController.stream;
+
+  static final StreamController<Map<String, dynamic>> _chatEndingSoonController =
+      StreamController<Map<String, dynamic>>.broadcast();
+
+  static Stream<Map<String, dynamic>> get onChatEndingSoon =>
+      _chatEndingSoonController.stream;
+
+  static final StreamController<Map<String, dynamic>> _chatClosedController =
+      StreamController<Map<String, dynamic>>.broadcast();
+
+  static Stream<Map<String, dynamic>> get onChatClosed =>
+      _chatClosedController.stream;
+
+  static final StreamController<Map<String, dynamic>> _videoRequestedController =
+      StreamController<Map<String, dynamic>>.broadcast();
+
+  /// The other person asks to turn this call into a video call.
+  static Stream<Map<String, dynamic>> get onVideoRequested =>
+      _videoRequestedController.stream;
+
+  static final StreamController<Map<String, dynamic>> _videoAnsweredController =
+      StreamController<Map<String, dynamic>>.broadcast();
+
+  /// appointmentId, accepted and by (doctor or member).
+  static Stream<Map<String, dynamic>> get onVideoAnswered =>
+      _videoAnsweredController.stream;
+
   static final StreamController<String> _errorController =
       StreamController<String>.broadcast();
 
@@ -209,7 +256,7 @@ class CallNotificationService {
 
       final appointmentId = data['appointmentId']?.toString();
 
-      final callType = data['callType']?.toString().toUpperCase() ?? 'VIDEO';
+      final callType = data['callType']?.toString().toUpperCase() ?? 'AUDIO';
 
       final callerName = data['callerName']?.toString() ?? 'Oceanic Health';
 
@@ -291,6 +338,18 @@ class CallNotificationService {
     _forward(newSocket, 'appointment_status_updated', _appointmentStatusController);
     _forward(newSocket, 'prescription_added', _prescriptionAddedController);
     _forward(newSocket, 'prescription_cancelled', _prescriptionCancelledController);
+    _forward(newSocket, 'prescription_updated', _prescriptionUpdatedController);
+
+    // ==========================================================
+    // CHAT CONSULTATIONS AND VIDEO
+    // ==========================================================
+
+    _forward(newSocket, 'chat_joined', _chatJoinedController);
+    _forward(newSocket, 'chat_started', _chatStartedController);
+    _forward(newSocket, 'chat_ending_soon', _chatEndingSoonController);
+    _forward(newSocket, 'chat_closed', _chatClosedController);
+    _forward(newSocket, 'video_requested', _videoRequestedController);
+    _forward(newSocket, 'video_answered', _videoAnsweredController);
 
     // Connect only after every listener above is ready.
     newSocket.connect();
@@ -393,53 +452,31 @@ class CallNotificationService {
   // SEND CHAT MESSAGE
   // ============================================================
 
-  /// Returns true only when the server has saved the message, so the screen
-  /// can show "failed" and keep the text when it returns false.
-  static Future<bool> sendChatMessage({
+  /// Sends text, or a file already uploaded to this chat. Returns null when
+  /// the server has saved it, or the reason it was not sent.
+  static Future<String?> sendChat({
     String appointmentId = '',
     String? doctorId,
     String? enrolleeId,
-    required String content,
+    String content = '',
+    String? fileId,
   }) async {
-    final text = content.trim();
-    if (text.isEmpty) return false;
-
     final target = _chatTarget(
       appointmentId: appointmentId,
       doctorId: doctorId,
       enrolleeId: enrolleeId,
     );
-    if (target == null) {
-      debugPrint('❌ Message not sent: no appointmentId, doctorId or enrolleeId');
-      return false;
-    }
-
-    if (_socket == null || !_socket!.connected) {
-      debugPrint('❌ Message not sent: socket is not connected');
-      _errorController.add('You are offline. Message not sent.');
-      return false;
-    }
-
-    final result = Completer<bool>();
-
-    _socket!.emitWithAck(
-      'chat_message',
-      {...target, 'content': text},
-      ack: (dynamic response) {
-        if (!result.isCompleted) {
-          result.complete(response is Map && response['ok'] == true);
-        }
-      },
-    );
-
-    return result.future.timeout(
-      const Duration(seconds: 10),
-      onTimeout: () {
-        debugPrint('❌ Message not confirmed by the server in 10 seconds');
-        return false;
-      },
-    );
+    if (target == null) return 'This chat could not be opened';
+    return _request('chat_message', {
+      ...target,
+      'content': content.trim(),
+      'fileId': ?fileId,
+    });
   }
+
+  /// The doctor finishes a chat consultation early.
+  static Future<String?> endChat(String appointmentId) =>
+      _request('chat_end', {'appointmentId': appointmentId});
 
   // ============================================================
   // BOOKING NOTIFICATION
@@ -503,6 +540,16 @@ class CallNotificationService {
     required String callId,
     required bool accept,
   }) => _request('call_response', {'callId': callId, 'accept': accept});
+
+  /// Asks the other person to turn this call into a video call.
+  static Future<String?> requestVideo(String appointmentId) =>
+      _request('video_request', {'appointmentId': appointmentId});
+
+  static Future<String?> answerVideo(String appointmentId, bool accept) =>
+      _request('video_answer', {
+        'appointmentId': appointmentId,
+        'accept': accept,
+      });
 
   static void endCall(String appointmentId) {
     if (_socket == null || !_socket!.connected) {

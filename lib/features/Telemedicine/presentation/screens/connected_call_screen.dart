@@ -1,20 +1,27 @@
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:oceanic/core/provider/core_provider.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../viewmodel/telemedicine_viewmodel.dart';
+import '../widgets/attachments.dart';
+import '../widgets/consultation_files.dart';
 import '../widgets/e_prescription_button.dart';
 import '../widgets/e_prescription_view.dart';
 
 class ConnectedCallScreen extends StatefulWidget {
   final TelemedicineViewModel viewModel;
+
+  /// Not used any more: every call starts with sound, and the view model
+  /// says when video is on. Kept so older callers still work.
   final bool isVideo;
   final bool isDoctor;
 
   const ConnectedCallScreen({
     super.key,
     required this.viewModel,
-    this.isVideo = true,
+    this.isVideo = false,
     this.isDoctor = false,
   });
 
@@ -39,6 +46,7 @@ class _ConnectedCallScreenState extends State<ConnectedCallScreen> {
   bool _prescriptionOpen = false;
 
   bool _leaving = false;
+  bool _isUploading = false;
 
   TelemedicineViewModel get _vm => widget.viewModel;
 
@@ -155,6 +163,83 @@ class _ConnectedCallScreenState extends State<ConnectedCallScreen> {
   // CHAT
   // ===========================================================================
 
+  Future<void> _openFiles() async {
+    final appointmentId = _appointmentId;
+    if (appointmentId == null || _prescriptionOpen) return;
+
+    _prescriptionOpen = true;
+    await showConsultationFiles(
+      context,
+      appointmentId,
+      isDoctor: widget.isDoctor,
+    );
+    _prescriptionOpen = false;
+    if (mounted) _leaveWhenEnded();
+  }
+
+  /// [update] rebuilds the chat sheet, which is not part of this screen.
+  Future<void> _attach(StateSetter update) async {
+    final appointmentId = _appointmentId;
+    if (appointmentId == null || _isUploading) return;
+
+    // The phone has one camera, and a video call is using it.
+    final file = await pickAttachment(
+      context,
+      allowCamera: !_vm.isVideoOn || _vm.isVideoDisabled,
+    );
+    if (file == null || !mounted) return;
+
+    void setUploading(bool value) {
+      _isUploading = value;
+      // The sheet may have closed with the call.
+      if (_sheetOpen && mounted) update(() {});
+    }
+
+    setUploading(true);
+    String? error;
+    try {
+      final client = ProviderScope.containerOf(
+        context,
+        listen: false,
+      ).read(apiClientProvider);
+      final saved = await uploadAttachment(
+        client,
+        '/telemedicine/chat/upload',
+        file,
+        fields: {'appointmentId': appointmentId},
+      );
+      error = await _vm.sendLiveChatMessage(
+        '',
+        fileId: saved['id']?.toString(),
+      );
+    } catch (problem) {
+      error = messageOf(problem);
+    }
+    if (!mounted) return;
+    setUploading(false);
+    if (error == null) {
+      _scrollToBottom();
+    } else {
+      _showError(error);
+    }
+  }
+
+  /// A dialog, because a SnackBar would be hidden behind the chat.
+  void _showError(String message) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_chatScroll.hasClients) return;
@@ -171,15 +256,16 @@ class _ConnectedCallScreenState extends State<ConnectedCallScreen> {
     if (text.isEmpty) return;
 
     _chatController.clear();
-    final sent = await _vm.sendLiveChatMessage(text);
+    final error = await _vm.sendLiveChatMessage(text);
     if (!mounted) return;
 
-    if (sent) {
+    if (error == null) {
       _scrollToBottom();
-    } else if (_chatController.text.isEmpty) {
-      // Give the text back so nothing typed is lost.
-      _chatController.text = text;
+      return;
     }
+    // Give the text back so nothing typed is lost.
+    if (_chatController.text.isEmpty) _chatController.text = text;
+    _showError(error);
   }
 
   Future<void> _showChat() async {
@@ -229,7 +315,9 @@ class _ConnectedCallScreenState extends State<ConnectedCallScreen> {
                   builder: (context, _) => _chatList(context),
                 ),
               ),
-              _chatInput(),
+              StatefulBuilder(
+                builder: (_, update) => _chatInput(update),
+              ),
             ],
           ),
         ),
@@ -276,10 +364,18 @@ class _ConnectedCallScreenState extends State<ConnectedCallScreen> {
               crossAxisAlignment: WrapCrossAlignment.end,
               spacing: 8,
               children: [
-                Text(
-                  message.content,
-                  style: const TextStyle(color: Colors.white, fontSize: 14),
-                ),
+                if (message.fileUrl != null)
+                  AttachmentPreview(
+                    url: message.fileUrl!,
+                    isImage: message.isImage,
+                    name: message.fileName,
+                    color: Colors.white,
+                  ),
+                if (message.content.isNotEmpty)
+                  Text(
+                    message.content,
+                    style: const TextStyle(color: Colors.white, fontSize: 14),
+                  ),
                 Text(
                   time,
                   style: const TextStyle(color: Colors.white54, fontSize: 10),
@@ -292,12 +388,23 @@ class _ConnectedCallScreenState extends State<ConnectedCallScreen> {
     );
   }
 
-  Widget _chatInput() {
+  Widget _chatInput(StateSetter update) {
     return Container(
       padding: const EdgeInsets.fromLTRB(8, 6, 8, 10),
       color: const Color(0xFF1F2C34),
       child: Row(
         children: [
+          IconButton(
+            tooltip: 'Add a photo or document',
+            icon: _isUploading
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.attach_file, color: Colors.white70),
+            onPressed: _isUploading ? null : () => _attach(update),
+          ),
           Expanded(
             child: TextField(
               controller: _chatController,
@@ -353,7 +460,7 @@ class _ConnectedCallScreenState extends State<ConnectedCallScreen> {
             builder: (context, _) => Stack(
               children: [
                 Positioned.fill(child: _mainView()),
-                if (widget.isVideo && _vm.localVideo != null) _localPreview(),
+                if (_vm.isVideoOn && _vm.localVideo != null) _localPreview(),
                 Positioned(top: 16, left: 16, child: _topLeft()),
                 Positioned(bottom: 24, left: 16, right: 16, child: _bottom()),
               ],
@@ -366,7 +473,7 @@ class _ConnectedCallScreenState extends State<ConnectedCallScreen> {
 
   Widget _mainView() {
     final remote = _vm.remoteVideo;
-    final showVideo = widget.isVideo && remote != null;
+    final showVideo = _vm.isVideoOn && remote != null;
 
     return Stack(
       fit: StackFit.expand,
@@ -382,7 +489,7 @@ class _ConnectedCallScreenState extends State<ConnectedCallScreen> {
 
   Widget _placeholder() {
     final isConnected = _vm.remoteUid != null;
-    final text = isConnected && widget.isVideo
+    final text = isConnected && _vm.isVideoOn
         ? 'The other camera is off'
         : _vm.statusMessage;
 
@@ -468,6 +575,17 @@ class _ConnectedCallScreenState extends State<ConnectedCallScreen> {
             onPressed: _openPrescription,
           ),
         ],
+        if (_vm.status == ConsultationStatus.connected) ...[
+          const SizedBox(height: 10),
+          FloatingActionButton.extended(
+            heroTag: 'files_$_appointmentId',
+            backgroundColor: _panel,
+            foregroundColor: Colors.white,
+            icon: const Icon(Icons.science_outlined, size: 18),
+            label: const Text('Lab results'),
+            onPressed: _openFiles,
+          ),
+        ],
       ],
     );
   }
@@ -501,6 +619,13 @@ class _ConnectedCallScreenState extends State<ConnectedCallScreen> {
           _pill(notice, color: Colors.orange.shade800),
           const SizedBox(height: 8),
         ],
+        if (_vm.isAskedForVideo) ...[
+          _videoRequest(),
+          const SizedBox(height: 8),
+        ] else if (_vm.isAskingForVideo) ...[
+          _pill('Waiting for the other person to accept video', color: _panel),
+          const SizedBox(height: 8),
+        ],
         if (network != null) ...[
           _pill(network, color: Colors.black87),
           const SizedBox(height: 8),
@@ -524,7 +649,13 @@ class _ConnectedCallScreenState extends State<ConnectedCallScreen> {
                 _vm.isSpeakerOn ? 'Speaker off' : 'Speaker on',
                 _vm.toggleSpeaker,
               ),
-              if (widget.isVideo) ...[
+              if (!_vm.isVideoOn)
+                _control(
+                  Icons.videocam_outlined,
+                  _vm.isAskingForVideo ? 'Asking...' : 'Turn on video',
+                  _vm.askForVideo,
+                )
+              else ...[
                 _control(
                   _vm.isVideoDisabled ? Icons.videocam_off : Icons.videocam,
                   _vm.isVideoDisabled ? 'Turn camera on' : 'Turn camera off',
@@ -552,6 +683,51 @@ class _ConnectedCallScreenState extends State<ConnectedCallScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  /// Like WhatsApp: video starts only when both people agree.
+  Widget _videoRequest() {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      decoration: BoxDecoration(
+        color: _panel,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            widget.isDoctor
+                ? 'The patient wants to turn on video'
+                : 'The doctor wants to turn on video',
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.white, fontSize: 15),
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              TextButton(
+                onPressed: () => _vm.answerVideo(false),
+                child: const Text(
+                  'Stay on audio',
+                  style: TextStyle(color: Colors.white70),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: _green,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () => _vm.answerVideo(true),
+                icon: const Icon(Icons.videocam),
+                label: const Text('Turn on video'),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 

@@ -1,19 +1,22 @@
-// Request to book a 30-min slot
+// Request to book a 15-minute slot
 class BookAppointmentRequest {
   final String doctorId;
   final String startAt; // ISO-8601 UTC
-  final String type;    // "VIDEO" | "AUDIO"
+  final String type; // "AUDIO" | "CHAT"
   final String? reason;
+  final Map<String, String> address;
 
   BookAppointmentRequest({
     required this.doctorId,
     required this.startAt,
     required this.type,
+    required this.address,
     this.reason,
   });
 
   Map<String, dynamic> toJson() {
     return {
+      'address': address,
       'doctorId': doctorId,
       'startAt': startAt,
       'type': type,

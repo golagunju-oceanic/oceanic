@@ -5,6 +5,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:oceanic/features/Telemedicine/data/datasource/call_notification_service.dart';
 import 'package:oceanic/features/Telemedicine/data/models/telemedicine_model.dart';
 import 'package:oceanic/features/Telemedicine/presentation/provider/telemedicine_booking_provider.dart';
+import 'package:oceanic/features/Telemedicine/presentation/widgets/delivery_address_section.dart';
 
 class AvailableDoctorsScreen extends ConsumerStatefulWidget {
   const AvailableDoctorsScreen({super.key});
@@ -401,7 +402,12 @@ class _BookingBottomSheet extends ConsumerWidget {
         return SingleChildScrollView(
           controller: scrollController,
           physics: const BouncingScrollPhysics(),
-          padding: EdgeInsets.symmetric(horizontal: 20.w, vertical: 14.h),
+          padding: EdgeInsets.fromLTRB(
+            20.w,
+            14.h,
+            20.w,
+            14.h + MediaQuery.viewInsetsOf(context).bottom,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -430,7 +436,7 @@ class _BookingBottomSheet extends ConsumerWidget {
               ),
               SizedBox(height: 3.h),
               Text(
-                'Consult with ${doctor.fullName} ("General Practitioner"})',
+                'Consult with ${doctor.fullName}',
                 style: TextStyle(
                   fontSize: 11.5.sp,
                   color: scheme.onSurface.withValues(alpha: 0.55),
@@ -451,18 +457,18 @@ class _BookingBottomSheet extends ConsumerWidget {
               Row(
                 children: [
                   _buildModeChip(
-                    label: 'Video Call',
-                    icon: Icons.videocam_rounded,
-                    isSelected: vm.consultationType == 'VIDEO',
-                    onTap: () => vm.setConsultationType('VIDEO'),
-                    scheme: scheme,
-                  ),
-                  SizedBox(width: 10.w),
-                  _buildModeChip(
                     label: 'Audio Call',
                     icon: Icons.call_rounded,
                     isSelected: vm.consultationType == 'AUDIO',
                     onTap: () => vm.setConsultationType('AUDIO'),
+                    scheme: scheme,
+                  ),
+                  SizedBox(width: 10.w),
+                  _buildModeChip(
+                    label: 'Chat',
+                    icon: Icons.chat_rounded,
+                    isSelected: vm.consultationType == 'CHAT',
+                    onTap: () => vm.setConsultationType('CHAT'),
                     scheme: scheme,
                   ),
                 ],
@@ -552,9 +558,9 @@ class _BookingBottomSheet extends ConsumerWidget {
               ),
               SizedBox(height: 20.h),
 
-              // 24/7 30-min Slots
+              // 24/7 15-minute slots
               Text(
-                'Available 30-Min Slots',
+                'Available 15-minute slots',
                 style: TextStyle(
                   fontSize: 12.5.sp,
                   fontWeight: FontWeight.w700,
@@ -630,7 +636,9 @@ class _BookingBottomSheet extends ConsumerWidget {
                   }).toList(),
                 ),
 
-              SizedBox(height: 26.h),
+              SizedBox(height: 22.h),
+              const DeliveryAddressSection(),
+              SizedBox(height: 14.h),
 
               // Confirm Booking Button
               SizedBox(
@@ -661,13 +669,18 @@ class _BookingBottomSheet extends ConsumerWidget {
                       : Text(
                           vm.selectedSlot == null
                               ? 'Select a time slot'
+                              : vm.address == null
+                              ? 'Enter your delivery address'
                               : 'Confirm Booking for ${vm.selectedSlot?.lagosTime ?? ""}',
                           style: TextStyle(
                             fontSize: 13.5.sp,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
-                  onPressed: vm.selectedSlot == null || vm.isLoading
+                  onPressed:
+                      vm.selectedSlot == null ||
+                          vm.address == null ||
+                          vm.isLoading
                       ? null
                       : () async {
                           final appointment = await vm.confirmBooking();
@@ -806,7 +819,7 @@ class _BookingBottomSheet extends ConsumerWidget {
             ),
             SizedBox(height: 16.h),
             Text(
-              "Appointment Confirmed!",
+              "Request sent",
               style: TextStyle(
                 color: scheme.onSurface,
                 fontSize: 17.sp,
@@ -815,7 +828,7 @@ class _BookingBottomSheet extends ConsumerWidget {
             ),
             SizedBox(height: 6.h),
             Text(
-              "Your ${appointment.type.toLowerCase()} consultation with ${doctor.fullName} is scheduled.",
+              "${doctor.fullName} will approve your ${appointment.isChat ? 'chat' : 'audio call'}. We'll tell you when it's approved.",
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: scheme.onSurface.withValues(alpha: 0.6),
@@ -837,7 +850,7 @@ class _BookingBottomSheet extends ConsumerWidget {
                   _buildSummaryItem("Time", timeStr, scheme),
                   _buildSummaryItem(
                     "Mode",
-                    appointment.type,
+                    appointment.typeLabel,
                     scheme,
                     highlight: true,
                   ),
@@ -846,7 +859,7 @@ class _BookingBottomSheet extends ConsumerWidget {
             ),
             SizedBox(height: 14.h),
             Text(
-              "A reminder banner will appear on your dashboard 5 minutes before the session starts.",
+              "Have a lab result? Open this consultation and tap Lab results and documents to add it.",
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: scheme.tertiary,
