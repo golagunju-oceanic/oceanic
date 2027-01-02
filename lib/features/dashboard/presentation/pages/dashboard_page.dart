@@ -1,3 +1,4 @@
+import 'package:oceanic/core/theme/appearance_sheet.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -86,6 +87,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _initTelemedicineSocket();
       TelemedicinePush.instance.homeReady();
+      askForAppearanceOnce(context);
 
       final user = ref.read(authProvider).user;
       final isDoctor = user?.role.toUpperCase() == 'DOCTOR';

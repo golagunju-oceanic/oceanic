@@ -1,3 +1,4 @@
+import 'package:oceanic/core/theme/appearance_sheet.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -243,6 +244,21 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                 const SizedBox(height: 24),
 
                 // --- NOTIFICATIONS ---
+                const _SectionLabel('Appearance'),
+                const SizedBox(height: 8),
+                _SettingsCard(
+                  children: [
+                    _SettingsTile(
+                      icon: CupertinoIcons.moon_fill,
+                      iconBg: primaryBg,
+                      iconColor: scheme.primary,
+                      label: 'Light or dark mode',
+                      subtitle: 'Change how the app looks',
+                      onTap: () => showAppearanceSheet(context),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 24),
                 const _SectionLabel('Notifications'),
                 const SizedBox(height: 8),
                 _SettingsCard(

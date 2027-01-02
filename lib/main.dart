@@ -1,3 +1,4 @@
+import 'package:oceanic/core/theme/app_theme_mode.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 
@@ -39,6 +40,7 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await AppThemeMode.instance.load();
   useFriendlyErrors();
 
 
@@ -82,7 +84,9 @@ class _MyAppState extends State<MyApp> {
       minTextAdapt: true,
       splitScreenMode: true,
       builder: (context, child) {
-        return MaterialApp(
+        return ValueListenableBuilder<ThemeMode>(
+          valueListenable: AppThemeMode.instance.mode,
+          builder: (context, mode, _) => MaterialApp(
           navigatorKey: navigatorKey,
 
           scaffoldMessengerKey:
@@ -92,9 +96,10 @@ class _MyAppState extends State<MyApp> {
 
           theme: lightTheme(),
           darkTheme: darkTheme(),
-          themeMode: ThemeMode.system,
+          themeMode: mode,
 
           home: const SplashScreen(),
+        ),
         );
       },
     );
